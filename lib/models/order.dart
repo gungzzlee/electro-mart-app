@@ -1,0 +1,171 @@
+/// Status pesanan yang sama persis dengan `OrderStatus` di versi web.
+enum OrderStatus {
+  menungguPembayaran('Menunggu pembayaran'),
+  dibayar('Dibayar'),
+  diproses('Diproses'),
+  dikirim('Dikirim'),
+  selesai('Selesai'),
+  dibatalkan('Dibatalkan');
+
+  const OrderStatus(this.label);
+  final String label;
+
+  /// Mengembalikan status berikutnya untuk alur admin:
+  /// Dibayar > Diproses > Dikirim (wajib resi) > Selesai.
+  OrderStatus? get nextAdminStatus {
+    switch (this) {
+      case OrderStatus.dibayar:
+        return OrderStatus.diproses;
+      case OrderStatus.diproses:
+        return OrderStatus.dikirim;
+      case OrderStatus.dikirim:
+        return OrderStatus.selesai;
+      case OrderStatus.menungguPembayaran:
+      case OrderStatus.selesai:
+      case OrderStatus.dibatalkan:
+        return null;
+    }
+  }
+
+  String? get nextAdminActionLabel {
+    switch (this) {
+      case OrderStatus.dibayar:
+        return 'Proses Pesanan';
+      case OrderStatus.diproses:
+        return 'Kirim Pesanan';
+      case OrderStatus.dikirim:
+        return 'Tandai Selesai';
+      case OrderStatus.menungguPembayaran:
+      case OrderStatus.selesai:
+      case OrderStatus.dibatalkan:
+        return null;
+    }
+  }
+
+  bool get requiresTrackingForNext => this == OrderStatus.diproses;
+}
+
+/// Snapshot item pesanan (`OrderItemSnapshot` pada versi web).
+class OrderItemSnapshot {
+  const OrderItemSnapshot({
+    required this.productId,
+    required this.slug,
+    required this.name,
+    required this.price,
+    required this.image,
+    required this.quantity,
+  });
+
+  final String productId;
+  final String slug;
+  final String name;
+  final int price;
+  final String image;
+  final int quantity;
+
+  int get lineTotal => price * quantity;
+}
+
+/// Snapshot alamat pesanan (`OrderAddressSnapshot` pada versi web).
+class OrderAddressSnapshot {
+  const OrderAddressSnapshot({
+    required this.recipientName,
+    required this.phone,
+    required this.fullAddress,
+    required this.city,
+    required this.province,
+    required this.postalCode,
+  });
+
+  final String recipientName;
+  final String phone;
+  final String fullAddress;
+  final String city;
+  final String province;
+  final String postalCode;
+}
+
+/// Entri riwayat perubahan status pesanan (`OrderTimelineEntry` pada versi web).
+class OrderTimelineEntry {
+  const OrderTimelineEntry({
+    required this.status,
+    required this.timestamp,
+    this.note,
+  });
+
+  final OrderStatus status;
+  final DateTime timestamp;
+  final String? note;
+}
+
+/// Model pesanan (`Order` pada versi web).
+class Order {
+  const Order({
+    required this.id,
+    required this.orderNumber,
+    required this.userId,
+    required this.createdAt,
+    required this.paymentDeadline,
+    required this.status,
+    required this.items,
+    required this.address,
+    required this.note,
+    required this.subtotal,
+    required this.shippingFee,
+    required this.total,
+    this.trackingNumber,
+    required this.timeline,
+  });
+
+  final String id;
+  final String orderNumber;
+  final String userId;
+  final DateTime createdAt;
+  final DateTime paymentDeadline;
+  final OrderStatus status;
+  final List<OrderItemSnapshot> items;
+  final OrderAddressSnapshot address;
+  final String note;
+  final int subtotal;
+  final int shippingFee;
+  final int total;
+  final String? trackingNumber;
+  final List<OrderTimelineEntry> timeline;
+
+  int get totalItemsCount =>
+      items.fold<int>(0, (sum, item) => sum + item.quantity);
+
+  Order copyWith({
+    String? id,
+    String? orderNumber,
+    String? userId,
+    DateTime? createdAt,
+    DateTime? paymentDeadline,
+    OrderStatus? status,
+    List<OrderItemSnapshot>? items,
+    OrderAddressSnapshot? address,
+    String? note,
+    int? subtotal,
+    int? shippingFee,
+    int? total,
+    String? trackingNumber,
+    List<OrderTimelineEntry>? timeline,
+  }) {
+    return Order(
+      id: id ?? this.id,
+      orderNumber: orderNumber ?? this.orderNumber,
+      userId: userId ?? this.userId,
+      createdAt: createdAt ?? this.createdAt,
+      paymentDeadline: paymentDeadline ?? this.paymentDeadline,
+      status: status ?? this.status,
+      items: items ?? this.items,
+      address: address ?? this.address,
+      note: note ?? this.note,
+      subtotal: subtotal ?? this.subtotal,
+      shippingFee: shippingFee ?? this.shippingFee,
+      total: total ?? this.total,
+      trackingNumber: trackingNumber ?? this.trackingNumber,
+      timeline: timeline ?? this.timeline,
+    );
+  }
+}
