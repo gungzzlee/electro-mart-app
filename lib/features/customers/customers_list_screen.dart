@@ -205,7 +205,7 @@ class _CustomersListScreenState extends ConsumerState<CustomersListScreen> {
       confirmLabel: nextActive ? 'Aktifkan' : 'Nonaktifkan',
       isDestructive: !nextActive,
     );
-    if (!confirmed) return;
+    if (!confirmed || !mounted) return;
 
     setState(() => _updatingCustomerId = customer.id);
     try {
@@ -296,7 +296,7 @@ class _CustomersListScreenState extends ConsumerState<CustomersListScreen> {
     final customersAsync = ref.watch(customersListProvider);
     final orders = ref.watch(allOrdersProvider).valueOrNull ?? const [];
 
-    final refMonth = _latestReferenceMonth(allCustomers, orders);
+    final refMonth = DateTime.now();
     final summary = _computeSummary(allCustomers, refMonth);
 
     return CobaltAmbientBackground(
@@ -314,14 +314,12 @@ class _CustomersListScreenState extends ConsumerState<CustomersListScreen> {
                   tooltip: 'Cari pelanggan',
                   isActive: _showSearch || searchQuery.isNotEmpty,
                   onPressed: () {
-                    setState(() {
-                      _showSearch = !_showSearch;
-                      if (!_showSearch && searchQuery.isNotEmpty) {
-                        _searchController.clear();
-                        ref.read(customerSearchQueryProvider.notifier).state =
-                            '';
-                      }
-                    });
+                    final nextShow = !_showSearch;
+                    setState(() => _showSearch = nextShow);
+                    if (!nextShow && searchQuery.isNotEmpty) {
+                      _searchController.clear();
+                      ref.read(customerSearchQueryProvider.notifier).state = '';
+                    }
                   },
                 ),
                 CircleIconButton(
@@ -361,7 +359,7 @@ class _CustomersListScreenState extends ConsumerState<CustomersListScreen> {
                       bottom: floatingNavBottomPadding(context),
                     ),
                     children: const [
-                      SizedBox(height: 150),
+                      SizedBox(height: 8),
                       LoadingStateView(message: 'Memuat daftar pelanggan...'),
                     ],
                   ),
@@ -483,22 +481,6 @@ class _CustomersListScreenState extends ConsumerState<CustomersListScreen> {
         ),
       ),
     );
-  }
-
-  DateTime _latestReferenceMonth(
-    List<CustomerProfile> customers,
-    List<Order> orders,
-  ) {
-    DateTime? latest;
-    for (final c in customers) {
-      final local = c.createdAt.toLocal();
-      if (latest == null || local.isAfter(latest)) latest = local;
-    }
-    for (final o in orders) {
-      final local = o.createdAt.toLocal();
-      if (latest == null || local.isAfter(latest)) latest = local;
-    }
-    return latest ?? DateTime.now();
   }
 
   _CustomersSummary _computeSummary(
@@ -728,12 +710,6 @@ class _CustomerGlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initials = customer.name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .take(2)
-        .map((w) => w.isNotEmpty ? w[0].toUpperCase() : '')
-        .join();
     final isInactive = !customer.isActive;
 
     return GungBlueGlassCard(
@@ -748,34 +724,11 @@ class _CustomerGlassCard extends StatelessWidget {
             children: [
               Opacity(
                 opacity: isInactive ? 0.58 : 1.0,
-                child: Container(
-                  width: 50,
-                  height: 50,
-                  padding: const EdgeInsets.all(2.5),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isInactive
-                          ? AppColors.cobalt.withValues(alpha: 0.45)
-                          : AppColors.cobalt,
-                      width: 1.8,
-                    ),
-                  ),
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      color: AppColors.cobaltSoft,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      initials,
-                      style: const TextStyle(
-                        color: AppColors.cobalt,
-                        fontWeight: FontWeight.w500,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ),
+                child: UserAvatar(
+                  name: customer.name,
+                  avatarUrl: customer.avatarUrl,
+                  size: 48,
+                  showCobaltRing: true,
                 ),
               ),
               const SizedBox(width: 12),
@@ -833,13 +786,9 @@ class _CustomerGlassCard extends StatelessWidget {
                       height: 48,
                       child: isUpdating
                           ? const Center(
-                              child: SizedBox(
+                              child: InlineShimmerPill(
                                 width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: AppColors.cobalt,
-                                ),
+                                height: 10,
                               ),
                             )
                           : Icon(

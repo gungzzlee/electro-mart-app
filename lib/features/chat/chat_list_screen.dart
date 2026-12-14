@@ -24,6 +24,15 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
   void initState() {
     super.initState();
     _searchController.text = ref.read(chatSearchQueryProvider);
+    Future.microtask(() {
+      if (!mounted) return;
+      final list = ref.read(chatThreadsProvider).valueOrNull;
+      if (list != null) {
+        ref
+            .read(chatTypingCoordinatorProvider)
+            .syncThreads(list.map((t) => t.id));
+      }
+    });
   }
 
   @override
@@ -56,6 +65,19 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(chatRealtimeSyncProvider);
+    ref.listen<AsyncValue<List<ChatThread>>>(
+      chatThreadsProvider,
+      (_, next) {
+        final list = next.valueOrNull;
+        if (list != null) {
+          ref
+              .read(chatTypingCoordinatorProvider)
+              .syncThreads(list.map((t) => t.id));
+        }
+      },
+    );
+    final typingThreadIds = ref.watch(typingThreadIdsProvider);
     final searchQuery = ref.watch(chatSearchQueryProvider);
     final unreadOnly = ref.watch(chatUnreadOnlyProvider);
     final threadsAsync = ref.watch(chatThreadsProvider);
@@ -132,7 +154,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                     loading: () => ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: const [
-                        SizedBox(height: 150),
+                        SizedBox(height: 8),
                         LoadingStateView(message: 'Memuat percakapan...'),
                       ],
                     ),
@@ -196,6 +218,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                           return _ChatThreadCard(
                             thread: thread,
                             timeLabel: _formatChatTime(thread.lastMessageAt),
+                            isTyping: typingThreadIds.contains(thread.id),
                             onTap: () => context.push('/chat/${thread.id}'),
                           );
                         },
@@ -216,11 +239,13 @@ class _ChatThreadCard extends StatelessWidget {
   const _ChatThreadCard({
     required this.thread,
     required this.timeLabel,
+    required this.isTyping,
     required this.onTap,
   });
 
   final ChatThread thread;
   final String timeLabel;
+  final bool isTyping;
   final VoidCallback onTap;
 
   @override
@@ -276,15 +301,20 @@ class _ChatThreadCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        thread.lastMessage,
+                        isTyping ? 'Sedang mengetik...' : thread.lastMessage,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: hasUnread
-                                  ? AppColors.textPrimary
-                                  : AppColors.textSecondary,
-                              fontWeight:
-                                  hasUnread ? FontWeight.w500 : FontWeight.w400,
+                              color: isTyping
+                                  ? AppColors.cobalt
+                                  : (hasUnread
+                                      ? AppColors.textPrimary
+                                      : AppColors.textSecondary),
+                              fontWeight: isTyping
+                                  ? FontWeight.w600
+                                  : (hasUnread
+                                      ? FontWeight.w500
+                                      : FontWeight.w400),
                             ),
                       ),
                     ),

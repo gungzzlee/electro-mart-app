@@ -1,13 +1,21 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import 'package:gung_mart_admin/core/discount_calculator.dart';
+import 'package:gung_mart_admin/core/report_exporter.dart';
 import 'package:gung_mart_admin/main.dart';
+import 'package:gung_mart_admin/models/discount_campaign.dart';
 import 'package:gung_mart_admin/models/order.dart';
+import 'package:gung_mart_admin/models/product.dart';
+import 'package:gung_mart_admin/models/return_claim.dart';
 import 'package:gung_mart_admin/repositories/external_launcher_service.dart';
 import 'package:gung_mart_admin/repositories/media_picker_service.dart';
+import 'package:gung_mart_admin/repositories/mock_store.dart';
 import 'package:gung_mart_admin/repositories/order_repository.dart';
 import 'package:gung_mart_admin/repositories/repository_providers.dart';
 
@@ -48,8 +56,43 @@ class _FailingOrderRepository implements OrderRepository {
   Future<Order> advanceOrderStatus({
     required String orderId,
     String? trackingNumber,
+    String? courierCode,
   }) {
     throw Exception('Koneksi gagal');
+  }
+
+  @override
+  Future<Order> updateShippingTracking({
+    required String orderId,
+    required String courierCode,
+    required String trackingNumber,
+  }) {
+    throw Exception('Koneksi gagal');
+  }
+
+  @override
+  Future<Order> cancelOrder({
+    required String orderId,
+    required String reason,
+  }) {
+    throw Exception('Koneksi gagal');
+  }
+
+  @override
+  Future<Order> confirmPayment({
+    required String orderId,
+    String paymentMethod = 'manual_admin',
+    String note = 'Pembayaran dikonfirmasi manual oleh admin.',
+  }) {
+    throw Exception('Koneksi gagal');
+  }
+
+  @override
+  Future<ShipmentTrackingResult> trackShipment({
+    required Order order,
+    bool forceRefresh = false,
+  }) {
+    throw Exception('Gagal melacak resi');
   }
 
   @override
@@ -78,7 +121,10 @@ Future<void> _pumpApp(
   await initializeDateFormatting('id_ID');
   await tester.pumpWidget(
     ProviderScope(
-      overrides: overrides,
+      overrides: [
+        useSupabaseBackendProvider.overrideWithValue(false),
+        ...overrides,
+      ],
       child: const GungMartAdminApp(),
     ),
   );
@@ -86,9 +132,14 @@ Future<void> _pumpApp(
 }
 
 Future<void> _loginAsDemoAdmin(WidgetTester tester) async {
-  final demoBtn = find.byKey(const Key('login_demo_button'));
-  await tester.ensureVisible(demoBtn);
-  await tester.tap(demoBtn);
+  await tester.enterText(
+    find.byKey(const Key('login_email_field')),
+    'admin@gungmart.id',
+  );
+  await tester.enterText(
+    find.byKey(const Key('login_password_field')),
+    'admin12345',
+  );
   await tester.pump();
   final submitBtn = find.byKey(const Key('login_submit_button'));
   await tester.ensureVisible(submitBtn);
@@ -197,23 +248,47 @@ void main() {
     expect(find.text('Detail Pesanan'), findsOneWidget);
     expect(find.text('Kirim Pesanan'), findsOneWidget);
 
-    // Tekan Kirim Pesanan -> validasi resi wajib diisi via bottom sheet.
+    // Tekan Kirim Pesanan -> resi terisi otomatis sesuai kategori produk (AK untuk ViewCam) dan kurir.
     await tester.tap(find.byKey(const Key('order_next_status_button')));
     await tester.pumpAndSettle();
 
+    final trackingFieldFinder = find.byKey(const Key('order_tracking_field'));
+    final initialField = tester.widget<TextFormField>(trackingFieldFinder);
+    expect(initialField.controller!.text.startsWith('AK-JNE'), isTrue);
+
+    await tester.tap(find.byKey(const Key('order_courier_dropdown')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('J&T Express').last);
+    await tester.pumpAndSettle();
+    expect(initialField.controller!.text.startsWith('AK-JP'), isTrue);
+
+    // Kosongkan field -> validasi resi wajib diisi tetap bekerja.
+    await tester.enterText(trackingFieldFinder, '');
     await tester.tap(find.byKey(const Key('order_confirm_ship_button')));
     await tester.pumpAndSettle();
     expect(find.text('Nomor resi wajib diisi.'), findsOneWidget);
 
     await tester.enterText(
-      find.byKey(const Key('order_tracking_field')),
+      trackingFieldFinder,
       'GMEXP-99112233',
     );
     await tester.tap(find.byKey(const Key('order_confirm_ship_button')));
     await tester.pumpAndSettle();
 
+    expect(find.text('J&T Express'), findsOneWidget);
     expect(find.text('No. Resi: GMEXP-99112233'), findsOneWidget);
+    expect(find.text('Lacak Pengiriman'), findsOneWidget);
     expect(find.text('Tandai Selesai'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pelacakan Kurir'), findsOneWidget);
+    expect(find.text('ON PROCESS'), findsOneWidget);
+
+    // Tunggu top snackbar auto-dismiss sebelum teardown.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   });
 
   testWidgets(
@@ -597,5 +672,389 @@ void main() {
     await tester.tap(find.byKey(const Key('order_chat_button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('chat_message_input')), findsOneWidget);
+  });
+
+  test('Prioritas dan jadwal beruntun diskon bekerja sesuai aturan', () {
+    const laptop = Product(
+      id: 'p-laptop',
+      slug: 'corebook-14',
+      name: 'Corebook 14',
+      category: 'Komputer & Laptop',
+      price: 10000000,
+      stock: 5,
+      createdAt: '2026-12-01',
+      description: [],
+      specs: [],
+      images: [],
+    );
+    const otherLaptop = Product(
+      id: 'p-laptop-2',
+      slug: 'titan-g16',
+      name: 'Titan G16',
+      category: 'Komputer & Laptop',
+      price: 15000000,
+      stock: 3,
+      createdAt: '2026-12-01',
+      description: [],
+      specs: [],
+      images: [],
+    );
+    const audio = Product(
+      id: 'p-audio',
+      slug: 'pulse-x',
+      name: 'Pulse X',
+      category: 'Audio',
+      price: 2000000,
+      stock: 8,
+      createdAt: '2026-12-01',
+      description: [],
+      specs: [],
+      images: [],
+    );
+
+    final base = DateTime.utc(2026, 12, 13, 10, 0);
+    final rules = [
+      DiscountCampaign(
+        id: 'd1',
+        title: 'Diskon Bersama 10%',
+        scope: DiscountScope.all,
+        discountPercent: 10,
+        startsAt: base,
+        endsAt: base.add(const Duration(hours: 24)),
+        isActive: true,
+        createdAt: base,
+      ),
+      DiscountCampaign(
+        id: 'd2',
+        title: 'Diskon Laptop 20%',
+        scope: DiscountScope.category,
+        categoryName: 'Komputer & Laptop',
+        discountPercent: 20,
+        startsAt: base,
+        endsAt: base.add(const Duration(hours: 24)),
+        isActive: true,
+        createdAt: base.add(const Duration(minutes: 5)),
+      ),
+      DiscountCampaign(
+        id: 'd3',
+        title: 'Diskon Corebook 35%',
+        scope: DiscountScope.product,
+        productId: 'p-laptop',
+        discountPercent: 35,
+        startsAt: base,
+        endsAt: base.add(const Duration(hours: 24)),
+        isActive: true,
+        createdAt: base.add(const Duration(minutes: 10)),
+      ),
+    ];
+
+    final evalNow = base.add(const Duration(hours: 1));
+    expect(resolveEffectiveProductDiscount(laptop, rules, evalNow).discountPercent, 35);
+    expect(resolveEffectiveProductDiscount(otherLaptop, rules, evalNow).discountPercent, 20);
+    expect(resolveEffectiveProductDiscount(audio, rules, evalNow).discountPercent, 10);
+
+    // Skenario beruntun: 24 jam pertama semua 50%, 2 hari berikutnya hanya Laptop 20%
+    final scheduledRules = [
+      DiscountCampaign(
+        id: 's1',
+        title: 'Flash 24 Jam 50%',
+        scope: DiscountScope.all,
+        discountPercent: 50,
+        startsAt: base,
+        endsAt: base.add(const Duration(hours: 24)),
+        isActive: true,
+        createdAt: base,
+      ),
+      DiscountCampaign(
+        id: 's2',
+        title: 'Lanjutan Laptop 20%',
+        scope: DiscountScope.category,
+        categoryName: 'Komputer & Laptop',
+        discountPercent: 20,
+        startsAt: base.add(const Duration(hours: 24)),
+        endsAt: base.add(const Duration(hours: 72)),
+        isActive: true,
+        createdAt: base.add(const Duration(minutes: 1)),
+      ),
+    ];
+
+    final hour1 = base.add(const Duration(hours: 2));
+    expect(resolveEffectiveProductDiscount(laptop, scheduledRules, hour1).discountPercent, 50);
+    expect(resolveEffectiveProductDiscount(audio, scheduledRules, hour1).discountPercent, 50);
+
+    final hour30 = base.add(const Duration(hours: 30));
+    expect(resolveEffectiveProductDiscount(laptop, scheduledRules, hour30).discountPercent, 20);
+    expect(resolveEffectiveProductDiscount(audio, scheduledRules, hour30).discountPercent, 0);
+  });
+
+  testWidgets('Admin dapat membuka Diskon & Jadwal dan membuat promo baru',
+      (WidgetTester tester) async {
+    await _pumpApp(tester);
+    await _loginAsDemoAdmin(tester);
+
+    await tester.tap(find.byKey(const Key('nav_products')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('products_discounts_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Diskon & Jadwal'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('discounts_add_fab')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('discount_percent_field')),
+      '50',
+    );
+    await tester.pumpAndSettle();
+    final submitBtn = find.byKey(const Key('discount_submit_button'));
+    await tester.scrollUntilVisible(
+      submitBtn,
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await Scrollable.ensureVisible(tester.element(submitBtn), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Diskon Bersama 50%'), findsOneWidget);
+    expect(find.text('-50%'), findsOneWidget);
+
+    // Uji Edit & Perpanjang Diskon
+    await tester.tap(find.byTooltip('Edit / Perpanjang').first);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('discount_percent_field')),
+      '35',
+    );
+    await tester.pumpAndSettle();
+    final extendBtn = find.text('+6 Jam');
+    await tester.scrollUntilVisible(
+      extendBtn,
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(extendBtn);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      submitBtn,
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('-35%'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Admin dapat membuka Retur & Garansi dan memproses klaim hingga selesai',
+      (WidgetTester tester) async {
+    final store = MockStore();
+    final now = DateTime.now();
+    store.returnClaims.add(
+      ReturnClaim(
+        id: 'rma-test-01',
+        claimNumber: 'RMA-20261213-1001',
+        orderId: 'ord-demo-02',
+        orderNumber: 'GM-20261205-088',
+        userId: 'usr-demo-01',
+        customerName: 'Andi Pratama',
+        productId: 'gm-01',
+        productName: 'Corebook 14',
+        productImage: '',
+        quantity: 1,
+        claimType: ReturnClaimType.damaged,
+        resolution: ReturnResolution.replace,
+        reason: 'Layar berkedip saat baru dibuka dari kemasan.',
+        evidenceUrls: const [],
+        status: ReturnClaimStatus.diajukan,
+        adminNote: '',
+        refundAmount: 0,
+        warrantyExpiresAt: now.add(const Duration(days: 365)),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    await _pumpApp(
+      tester,
+      overrides: [mockStoreProvider.overrideWithValue(store)],
+    );
+    await _loginAsDemoAdmin(tester);
+
+    final returnsCard = find.byKey(const Key('dashboard_returns_card'));
+    await tester.scrollUntilVisible(
+      returnsCard,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(tester.element(returnsCard), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(returnsCard);
+    await tester.pumpAndSettle();
+
+    expect(find.text('RMA-20261213-1001'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('return_claim_rma-test-01')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Setujui Retur'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Setujui Retur').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Disetujui'), findsWidgets);
+
+    await tester.tap(find.text('Tandai Barang Retur Diterima'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Diterima & Diperiksa'), findsWidgets);
+
+    await tester.tap(find.text('Kirim Pengganti'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kirim Unit Pengganti'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pengganti Dikirim'), findsWidgets);
+
+    await tester.tap(find.text('Tandai Retur Selesai'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Selesai'), findsWidgets);
+  });
+
+  test('ReportExporter menghasilkan CSV BOM valid dan PDF 1.4 untuk penjualan, retur, dan invoice', () {
+    final store = MockStore();
+    final salesCsv = ReportExporter.buildSalesReportCsv(store.orders);
+    final salesCsvStr = utf8.decode(salesCsv.sublist(3));
+    expect(salesCsv.take(3), [0xEF, 0xBB, 0xBF]);
+    expect(salesCsvStr, contains('Nomor Pesanan'));
+    expect(salesCsvStr, contains(store.orders.first.orderNumber));
+
+    final salesPdf = latin1.decode(ReportExporter.buildSalesReportPdf(store.orders));
+    expect(salesPdf, startsWith('%PDF-1.4'));
+    expect(salesPdf, contains('LAPORAN PENJUALAN'));
+    expect(salesPdf.trimRight(), endsWith('%%EOF'));
+
+    final invoicePdf = latin1.decode(
+      ReportExporter.buildOrderInvoicePdf(store.orders.first),
+    );
+    expect(invoicePdf, startsWith('%PDF-1.4'));
+    expect(invoicePdf, contains('INVOICE PEMBELIAN RESMI'));
+    expect(invoicePdf, contains(store.orders.first.orderNumber));
+
+    final returnsPdf = latin1.decode(
+      ReportExporter.buildReturnsReportPdf(store.returnClaims),
+    );
+    expect(returnsPdf, startsWith('%PDF-1.4'));
+    expect(returnsPdf, contains('REKAP RETUR'));
+
+    final baseOrder = store.orders.first;
+    final manyOrders = List<Order>.generate(
+      60,
+      (i) => baseOrder.copyWith(
+        orderNumber: 'GM-MULTI-${(i + 1).toString().padLeft(3, '0')}',
+      ),
+    );
+    final multiPagePdf = latin1.decode(
+      ReportExporter.buildSalesReportPdf(manyOrders),
+    );
+    expect(multiPagePdf, startsWith('%PDF-1.4'));
+    expect(multiPagePdf, contains('/Count 2'));
+    expect(multiPagePdf, contains('GM-MULTI-060'));
+    expect(multiPagePdf.trimRight(), endsWith('%%EOF'));
+  });
+
+  testWidgets('Admin dapat mengelola Kode Voucher dan mengirim Broadcast Promo',
+      (WidgetTester tester) async {
+    await _pumpApp(tester);
+    await _loginAsDemoAdmin(tester);
+
+    final discountCard = find.byKey(const Key('dashboard_discounts_card'));
+    await tester.scrollUntilVisible(
+      discountCard,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(
+      tester.element(discountCard),
+      alignment: 0.5,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(discountCard);
+    await tester.pumpAndSettle();
+
+    // Pindah ke tab Kode Voucher
+    await tester.tap(find.text('Kode Voucher'));
+    await tester.pumpAndSettle();
+    expect(find.text('GUNGMART50K'), findsOneWidget);
+
+    // Kembali ke Kampanye Diskon & buat 1 promo agar bisa diuji tombol Broadcast
+    await tester.tap(find.text('Kampanye Diskon'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('discounts_add_fab')));
+    await tester.pumpAndSettle();
+    final submitBtn = find.byKey(const Key('discount_submit_button'));
+    await tester.scrollUntilVisible(
+      submitBtn,
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Broadcast Promo ke Pelanggan'), findsOneWidget);
+    await tester.tap(find.text('Broadcast Promo ke Pelanggan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Broadcast Notifikasi Promo?'), findsOneWidget);
+    await tester.tap(find.text('Kirim Broadcast'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Notifikasi promo terkirim ke'), findsOneWidget);
+  });
+
+  testWidgets('Admin dapat membuka Profil Admin dan memoderasi Ulasan Produk',
+      (WidgetTester tester) async {
+    await _pumpApp(tester);
+    await _loginAsDemoAdmin(tester);
+
+    // Buka Profil Admin & ubah nama admin
+    await tester.tap(find.byKey(const Key('dashboard_profile_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Profil Admin'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('admin_profile_name_field')),
+      'Gung Super Admin',
+    );
+    await tester.tap(find.byKey(const Key('admin_profile_save_button')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('admin_profile_back_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Halo, Gung Super Admin'), findsOneWidget);
+
+    // Buka Moderasi Ulasan Produk
+    final reviewsCard = find.byKey(const Key('dashboard_reviews_card'));
+    await tester.scrollUntilVisible(
+      reviewsCard,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(tester.element(reviewsCard), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(reviewsCard);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ulasan Produk'), findsOneWidget);
+    expect(find.text('Andi Pratama'), findsOneWidget);
+    expect(find.text('Siti Rahma'), findsOneWidget);
+
+    // Hapus ulasan kedua (Siti Rahma)
+    await tester.tap(find.byTooltip('Hapus Ulasan').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Hapus Ulasan Pembeli?'), findsOneWidget);
+    await tester.tap(find.text('Hapus').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Siti Rahma'), findsNothing);
   });
 }

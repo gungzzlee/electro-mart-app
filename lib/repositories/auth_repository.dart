@@ -17,6 +17,12 @@ abstract interface class AuthRepository {
     required String password,
   });
   Future<void> logout();
+  Future<AdminUser> updateProfile({
+    required String name,
+    required String phone,
+  });
+  Future<void> changePassword({required String newPassword});
+  Future<void> requestPasswordReset({required String email});
   ({String email, String password}) get demoCredentials;
 }
 
@@ -74,5 +80,40 @@ class MockAuthRepository implements AuthRepository {
   Future<void> logout() async {
     await Future<void>.delayed(const Duration(milliseconds: 120));
     _session = null;
+  }
+
+  @override
+  Future<AdminUser> updateProfile({
+    required String name,
+    required String phone,
+  }) async {
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw const AuthException('Nama admin wajib diisi.');
+    }
+    _store.adminAccount = _store.adminAccount.copyWith(
+      name: trimmedName,
+      phone: phone.trim(),
+    );
+    _session = _store.adminAccount;
+    return _session!;
+  }
+
+  @override
+  Future<void> changePassword({required String newPassword}) async {
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    if (newPassword.length < 8) {
+      throw const AuthException('Password baru minimal 8 karakter.');
+    }
+  }
+
+  @override
+  Future<void> requestPasswordReset({required String email}) async {
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    final norm = email.trim().toLowerCase();
+    if (norm.isEmpty || !norm.contains('@')) {
+      throw const AuthException('Masukkan alamat email yang valid.');
+    }
   }
 }

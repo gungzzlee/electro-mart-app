@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import '../models/dashboard_summary.dart';
 import '../models/order.dart';
+import '../models/return_claim.dart';
 import 'mock_store.dart';
 
 /// Kontrak repository ringkasan Dashboard admin.
@@ -23,9 +26,22 @@ class MockDashboardRepository implements DashboardRepository {
       OrderStatus.selesai,
     };
 
+    final refundedByOrderId = <String, int>{};
+    for (final claim in _store.returnClaims) {
+      if (claim.status == ReturnClaimStatus.selesai &&
+          claim.resolution == ReturnResolution.refund &&
+          claim.refundAmount > 0) {
+        refundedByOrderId[claim.orderId] =
+            (refundedByOrderId[claim.orderId] ?? 0) + claim.refundAmount;
+      }
+    }
+
+    int netTotal(Order o) =>
+        math.max(0, o.total - (refundedByOrderId[o.id] ?? 0));
+
     final totalSales = _store.orders
         .where((o) => paidStatuses.contains(o.status))
-        .fold<int>(0, (sum, o) => sum + o.total);
+        .fold<int>(0, (sum, o) => sum + netTotal(o));
 
     final ordersToProcessCount = _store.orders
         .where(
@@ -43,7 +59,8 @@ class MockDashboardRepository implements DashboardRepository {
     final recentOrders = List<Order>.from(_store.orders)
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-    final salesTrend = _buildSevenDayTrend(_store.orders, paidStatuses);
+    final salesTrend =
+        _buildSevenDayTrend(_store.orders, paidStatuses, refundedByOrderId);
 
     return DashboardSummary(
       totalSales: totalSales,
@@ -58,29 +75,22 @@ class MockDashboardRepository implements DashboardRepository {
   List<SalesTrendPoint> _buildSevenDayTrend(
     List<Order> orders,
     Set<OrderStatus> paidStatuses,
+    Map<String, int> refundedByOrderId,
   ) {
-    if (orders.isEmpty) return const [];
-
-    DateTime latestDay = _dateOnly(orders.first.createdAt.toLocal());
-    for (final order in orders) {
-      final day = _dateOnly(order.createdAt.toLocal());
-      if (day.isAfter(latestDay)) {
-        latestDay = day;
-      }
-    }
-
+    final today = _dateOnly(DateTime.now());
     final revenueByDay = <DateTime, int>{};
     final countByDay = <DateTime, int>{};
 
     for (final order in orders) {
       if (!paidStatuses.contains(order.status)) continue;
       final day = _dateOnly(order.createdAt.toLocal());
-      revenueByDay[day] = (revenueByDay[day] ?? 0) + order.total;
+      final net = math.max(0, order.total - (refundedByOrderId[order.id] ?? 0));
+      revenueByDay[day] = (revenueByDay[day] ?? 0) + net;
       countByDay[day] = (countByDay[day] ?? 0) + 1;
     }
 
     return List.generate(7, (index) {
-      final day = latestDay.subtract(Duration(days: 6 - index));
+      final day = today.subtract(Duration(days: 6 - index));
       return SalesTrendPoint(
         date: day,
         revenue: revenueByDay[day] ?? 0,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/auth/admin_profile_screen.dart';
 import '../features/auth/auth_providers.dart';
 import '../features/auth/login_screen.dart';
 import '../features/chat/chat_list_screen.dart';
@@ -10,12 +11,16 @@ import '../features/customers/customer_detail_screen.dart';
 import '../features/customers/customers_list_screen.dart';
 import '../features/dashboard/analytics_screen.dart';
 import '../features/dashboard/dashboard_screen.dart';
+import '../features/discounts/discounts_screen.dart';
 import '../features/notifications/notifications_screen.dart';
 import '../features/orders/order_detail_screen.dart';
 import '../features/orders/orders_list_screen.dart';
 import '../features/products/categories_screen.dart';
 import '../features/products/product_form_screen.dart';
 import '../features/products/products_list_screen.dart';
+import '../features/products/reviews_screen.dart';
+import '../features/returns/return_detail_screen.dart';
+import '../features/returns/returns_list_screen.dart';
 import '../features/shell/admin_shell_screen.dart';
 
 class _AuthRefreshNotifier extends ChangeNotifier {
@@ -67,6 +72,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/notifikasi',
         builder: (context, state) => const NotificationsScreen(),
       ),
+      GoRoute(
+        path: '/profil',
+        builder: (context, state) => const AdminProfileScreen(),
+      ),
+      GoRoute(
+        path: '/retur',
+        builder: (context, state) => const ReturnsListScreen(),
+        routes: [
+          GoRoute(
+            path: ':id',
+            builder: (context, state) => ReturnDetailScreen(
+              claimId: state.pathParameters['id']!,
+            ),
+          ),
+        ],
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
           return AdminShellScreen(navigationShell: navigationShell);
@@ -113,6 +134,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'kategori',
                     builder: (context, state) => const CategoriesScreen(),
+                  ),
+                  GoRoute(
+                    path: 'diskon',
+                    builder: (context, state) => const DiscountsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'ulasan',
+                    builder: (context, state) => const ReviewsScreen(),
                   ),
                   GoRoute(
                     path: ':id/edit',

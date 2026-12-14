@@ -12,9 +12,12 @@ Future<bool> showConfirmBottomSheet(
   required String confirmLabel,
   String cancelLabel = 'Batal',
   bool isDestructive = false,
+  double minHeightFactor = 0.0,
 }) async {
   final result = await showGungBottomSheet<bool>(
     context,
+    minHeightFactor: minHeightFactor,
+    maxHeightFactor: 0.65,
     builder: (sheetContext) {
       return Column(
         mainAxisSize: MainAxisSize.min,

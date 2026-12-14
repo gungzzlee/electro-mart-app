@@ -53,6 +53,41 @@ class CategoriesScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _confirmDeleteCategory(
+    BuildContext context,
+    WidgetRef ref,
+    ProductCategoryItem category,
+  ) async {
+    final confirmed = await showConfirmBottomSheet(
+      context,
+      title: 'Hapus Kategori "${category.name}"?',
+      message:
+          'Kategori hanya dapat dihapus jika sudah tidak dipakai oleh produk mana pun.',
+      confirmLabel: 'Hapus',
+      isDestructive: true,
+    );
+    if (!confirmed || !context.mounted) return;
+
+    try {
+      await ref.read(productActionsProvider).deleteCategory(category.id);
+      if (context.mounted) {
+        showGungSnackBar(
+          context,
+          'Kategori "${category.name}" dihapus.',
+          type: GungSnackBarType.success,
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showGungSnackBar(
+          context,
+          e.toString(),
+          type: GungSnackBarType.error,
+        );
+      }
+    }
+  }
+
   Future<void> _refresh(WidgetRef ref) async {
     ref.invalidate(allProductsCountProvider);
     ref.invalidate(categoriesProvider);
@@ -93,7 +128,7 @@ class CategoriesScreen extends ConsumerWidget {
                     loading: () => ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: const [
-                        SizedBox(height: 150),
+                        SizedBox(height: 8),
                         LoadingStateView(message: 'Memuat daftar kategori...'),
                       ],
                     ),
@@ -208,6 +243,21 @@ class CategoriesScreen extends ConsumerWidget {
                                     size: 16,
                                   ),
                                   label: const Text('Ubah'),
+                                ),
+                                const SizedBox(width: 6),
+                                IconButton(
+                                  key: Key('category_delete_${category.id}'),
+                                  tooltip: 'Hapus Kategori',
+                                  onPressed: () => _confirmDeleteCategory(
+                                    context,
+                                    ref,
+                                    category,
+                                  ),
+                                  icon: const Icon(
+                                    PhosphorIconsRegular.trash,
+                                    size: 18,
+                                    color: AppColors.statusDanger,
+                                  ),
                                 ),
                               ],
                             ),

@@ -1,3 +1,79 @@
+/// Daftar ekspedisi yang selaras dengan kode kurir resmi Binderbyte.
+enum ShippingCourier {
+  jne('jne', 'JNE Express'),
+  jnt('jnt', 'J&T Express'),
+  sicepat('sicepat', 'SiCepat'),
+  anteraja('anteraja', 'AnterAja'),
+  pos('pos', 'POS Indonesia'),
+  tiki('tiki', 'TIKI'),
+  ninja('ninja', 'Ninja Xpress'),
+  ide('ide', 'ID Express');
+
+  const ShippingCourier(this.code, this.label);
+  final String code;
+  final String label;
+
+  static ShippingCourier fromCode(String? code) {
+    final normalized = (code ?? '').trim().toLowerCase();
+    for (final courier in ShippingCourier.values) {
+      if (courier.code == normalized) {
+        return courier;
+      }
+    }
+    return ShippingCourier.jne;
+  }
+
+  static String labelForCode(String? code, {String? fallback}) {
+    final normalized = (code ?? '').trim().toLowerCase();
+    for (final courier in ShippingCourier.values) {
+      if (courier.code == normalized) {
+        return courier.label;
+      }
+    }
+    return fallback ?? 'Ekspedisi';
+  }
+}
+
+/// Satu titik riwayat pelacakan paket dari Binderbyte atau Sandbox.
+class ShipmentTrackingEvent {
+  const ShipmentTrackingEvent({
+    required this.date,
+    required this.description,
+    required this.location,
+  });
+
+  final String date;
+  final String description;
+  final String location;
+}
+
+/// Ringkasan hasil pelacakan pengiriman (Sandbox / Live Binderbyte).
+class ShipmentTrackingResult {
+  const ShipmentTrackingResult({
+    required this.isSandbox,
+    required this.cached,
+    required this.courierName,
+    required this.awb,
+    required this.status,
+    required this.service,
+    required this.origin,
+    required this.destination,
+    required this.events,
+  });
+
+  final bool isSandbox;
+  final bool cached;
+  final String courierName;
+  final String awb;
+  final String status;
+  final String service;
+  final String origin;
+  final String destination;
+  final List<ShipmentTrackingEvent> events;
+
+  bool get isDelivered => status.toUpperCase().contains('DELIVERED');
+}
+
 /// Status pesanan yang sama persis dengan `OrderStatus` di versi web.
 enum OrderStatus {
   menungguPembayaran('Menunggu pembayaran'),
@@ -112,8 +188,15 @@ class Order {
     required this.note,
     required this.subtotal,
     required this.shippingFee,
+    this.voucherCode,
+    this.voucherDiscount = 0,
     required this.total,
+    this.courierCode,
+    this.courierName,
+    this.courierService,
     this.trackingNumber,
+    this.paymentMethod,
+    this.paymentStatus = 'pending',
     required this.timeline,
   });
 
@@ -128,9 +211,23 @@ class Order {
   final String note;
   final int subtotal;
   final int shippingFee;
+  final String? voucherCode;
+  final int voucherDiscount;
   final int total;
+  final String? courierCode;
+  final String? courierName;
+  final String? courierService;
   final String? trackingNumber;
+  final String? paymentMethod;
+  final String paymentStatus;
   final List<OrderTimelineEntry> timeline;
+
+  bool get canAdminCancel =>
+      status == OrderStatus.menungguPembayaran ||
+      status == OrderStatus.dibayar ||
+      status == OrderStatus.diproses;
+
+  bool get canAdminConfirmPayment => status == OrderStatus.menungguPembayaran;
 
   int get totalItemsCount =>
       items.fold<int>(0, (sum, item) => sum + item.quantity);
@@ -147,8 +244,15 @@ class Order {
     String? note,
     int? subtotal,
     int? shippingFee,
+    String? voucherCode,
+    int? voucherDiscount,
     int? total,
+    String? courierCode,
+    String? courierName,
+    String? courierService,
     String? trackingNumber,
+    String? paymentMethod,
+    String? paymentStatus,
     List<OrderTimelineEntry>? timeline,
   }) {
     return Order(
@@ -163,8 +267,15 @@ class Order {
       note: note ?? this.note,
       subtotal: subtotal ?? this.subtotal,
       shippingFee: shippingFee ?? this.shippingFee,
+      voucherCode: voucherCode ?? this.voucherCode,
+      voucherDiscount: voucherDiscount ?? this.voucherDiscount,
       total: total ?? this.total,
+      courierCode: courierCode ?? this.courierCode,
+      courierName: courierName ?? this.courierName,
+      courierService: courierService ?? this.courierService,
       trackingNumber: trackingNumber ?? this.trackingNumber,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
       timeline: timeline ?? this.timeline,
     );
   }

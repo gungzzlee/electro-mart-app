@@ -17,6 +17,8 @@ abstract interface class ProductRepository {
   Future<Product> updateProduct(String productId, ProductInput input);
 
   Future<Product> setArchived(String productId, {required bool isArchived});
+
+  Future<void> deleteProduct(String productId);
 }
 
 class MockProductRepository implements ProductRepository {
@@ -81,6 +83,11 @@ class MockProductRepository implements ProductRepository {
       price: input.price,
       stock: input.stock,
       createdAt: createdDate,
+      featured: input.featured,
+      bannerTag: (input.bannerTag ?? '').trim().isNotEmpty
+          ? input.bannerTag!.trim()
+          : null,
+      weightGrams: input.weightGrams > 0 ? input.weightGrams : 1000,
       tagline: input.tagline.trim(),
       description: input.description,
       specs: input.specs,
@@ -108,6 +115,11 @@ class MockProductRepository implements ProductRepository {
       category: input.category,
       price: input.price,
       stock: input.stock,
+      featured: input.featured,
+      bannerTag: (input.bannerTag ?? '').trim().isNotEmpty
+          ? input.bannerTag!.trim()
+          : null,
+      weightGrams: input.weightGrams > 0 ? input.weightGrams : 1000,
       tagline: input.tagline.trim(),
       description: input.description,
       specs: input.specs,
@@ -132,5 +144,15 @@ class MockProductRepository implements ProductRepository {
     final updated = _store.products[index].copyWith(isArchived: isArchived);
     _store.products[index] = updated;
     return updated;
+  }
+
+  @override
+  Future<void> deleteProduct(String productId) async {
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    final before = _store.products.length;
+    _store.products.removeWhere((p) => p.id == productId);
+    if (_store.products.length == before) {
+      throw StateError('Produk tidak ditemukan.');
+    }
   }
 }

@@ -35,10 +35,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   final _nameController = TextEditingController();
   final _priceController = TextEditingController();
   final _stockController = TextEditingController();
+  final _weightController = TextEditingController(text: '1000');
+  final _bannerTagController = TextEditingController();
   final _taglineController = TextEditingController();
   final _descriptionController = TextEditingController();
 
   String? _selectedCategory;
+  bool _featured = false;
   final List<String> _images = [];
   int _visibleImagesCount = 0;
   final List<_SpecControllers> _specRows = [];
@@ -51,7 +54,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   @override
   void initState() {
     super.initState();
-    if (!widget.isEdit) {
+    if (widget.isEdit) {
+      final current =
+          ref.read(productDetailProvider(widget.productId!)).valueOrNull;
+      if (current != null) {
+        _populateFromProduct(current);
+      }
+    } else {
       _specRows.add(_SpecControllers());
     }
   }
@@ -61,6 +70,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     _nameController.dispose();
     _priceController.dispose();
     _stockController.dispose();
+    _weightController.dispose();
+    _bannerTagController.dispose();
     _taglineController.dispose();
     _descriptionController.dispose();
     for (final row in _specRows) {
@@ -91,6 +102,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     _selectedCategory = product.category;
     _priceController.text = product.price.toString();
     _stockController.text = product.stock.toString();
+    _weightController.text = product.weightGrams.toString();
+    _bannerTagController.text = product.bannerTag ?? '';
+    _featured = product.featured;
     _taglineController.text = product.tagline;
     _descriptionController.text = product.description.join('\n\n');
     _images
@@ -179,7 +193,12 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     }
     if (!formValid) return;
 
-    if (_selectedCategory == null || _selectedCategory!.isEmpty) {
+    final effectiveCategory =
+        (_selectedCategory != null && _selectedCategory!.isNotEmpty)
+            ? _selectedCategory!
+            : (ref.read(categoriesProvider).valueOrNull?.firstOrNull?.name ??
+                '');
+    if (effectiveCategory.isEmpty) {
       showGungSnackBar(
         context,
         'Pilih kategori produk terlebih dahulu.',
@@ -206,9 +225,14 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
 
     final input = ProductInput(
       name: _nameController.text.trim(),
-      category: _selectedCategory!,
+      category: effectiveCategory,
       price: int.parse(_priceController.text.trim()),
       stock: int.parse(_stockController.text.trim()),
+      weightGrams: int.tryParse(_weightController.text.trim()) ?? 1000,
+      featured: _featured,
+      bannerTag: _bannerTagController.text.trim().isNotEmpty
+          ? _bannerTagController.text.trim()
+          : null,
       tagline: _taglineController.text.trim(),
       description: descriptions,
       specs: specs,
@@ -260,7 +284,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       confirmLabel: willArchive ? 'Arsipkan' : 'Pulihkan',
       isDestructive: willArchive,
     );
-    if (!confirmed) return;
+    if (!confirmed || !mounted) return;
 
     setState(() => _isSaving = true);
     try {
@@ -292,8 +316,57 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     }
   }
 
+  Future<void> _deleteProduct(Product product) async {
+    final confirmed = await showConfirmBottomSheet(
+      context,
+      title: 'Hapus Produk Permanen?',
+      message:
+          'Produk "${product.name}" akan dihapus permanen. Untuk produk yang sudah memiliki riwayat pesanan, disarankan menggunakan Arsipkan agar katalog tetap rapi.',
+      confirmLabel: 'Hapus Permanen',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _isSaving = true);
+    try {
+      await ref.read(productActionsProvider).deleteProduct(product.id);
+      if (mounted) {
+        showGungSnackBar(
+          context,
+          'Produk "${product.name}" berhasil dihapus.',
+          type: GungSnackBarType.success,
+        );
+        context.pop();
+      }
+    } catch (e) {
+      if (mounted) {
+        showGungSnackBar(
+          context,
+          'Gagal menghapus produk: $e',
+          type: GungSnackBarType.error,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.isEdit) {
+      ref.listen<AsyncValue<Product?>>(
+        productDetailProvider(widget.productId!),
+        (_, next) {
+          final loaded = next.valueOrNull;
+          if (loaded != null && !_initializedFromExisting && mounted) {
+            setState(() => _populateFromProduct(loaded));
+          }
+        },
+      );
+    }
+
     final categoriesAsync = ref.watch(categoriesProvider);
     final productAsync = widget.isEdit
         ? ref.watch(productDetailProvider(widget.productId!))
@@ -315,6 +388,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                 child: categoriesAsync.when(
                   loading: () => const LoadingStateView(
                     message: 'Menyiapkan form produk...',
+                    variant: LoadingSkeletonVariant.detail,
                   ),
                   error: (error, _) => ErrorStateView(
                     message: error.toString(),
@@ -324,6 +398,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                     return productAsync.when(
                       loading: () => const LoadingStateView(
                         message: 'Memuat data produk...',
+                        variant: LoadingSkeletonVariant.detail,
                       ),
                       error: (error, _) => ErrorStateView(
                         message: error.toString(),
@@ -341,18 +416,17 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                           );
                         }
 
-                        if (product != null) {
-                          _populateFromProduct(product);
-                        }
-
                         final categoryNames =
                             categories.map((c) => c.name).toList();
-                        if (_selectedCategory == null &&
-                            categoryNames.isNotEmpty) {
-                          _selectedCategory = categoryNames.first;
-                        } else if (_selectedCategory != null &&
-                            !categoryNames.contains(_selectedCategory)) {
-                          categoryNames.insert(0, _selectedCategory!);
+                        final effectiveCategory = (_selectedCategory != null &&
+                                _selectedCategory!.isNotEmpty)
+                            ? _selectedCategory!
+                            : (categoryNames.isNotEmpty
+                                ? categoryNames.first
+                                : null);
+                        if (effectiveCategory != null &&
+                            !categoryNames.contains(effectiveCategory)) {
+                          categoryNames.insert(0, effectiveCategory);
                         }
 
                         final loadedCount = math.min(
@@ -403,7 +477,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                                             'Minimal 1 foto. Seret untuk atur urutan; foto pertama menjadi sampul.',
                                         borderColor: _showPhotoError
                                             ? AppColors.statusDangerBorder
-                                            : AppColors.cardBorder,
+                                            : AppColors.border,
                                         child: Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
@@ -492,7 +566,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                                               key: const Key(
                                                 'product_category_dropdown',
                                               ),
-                                              initialValue: _selectedCategory,
+                                              initialValue: effectiveCategory,
                                               decoration: const InputDecoration(
                                                 labelText: 'Kategori',
                                               ),
@@ -577,7 +651,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                                                 ],
                                                 decoration:
                                                     const InputDecoration(
-                                                  labelText: 'Harga (Rp)',
+                                                  labelText: 'Harga',
+                                                  prefixText: 'Rp ',
                                                   hintText: '11490000',
                                                 ),
                                                 validator: (v) {
@@ -628,6 +703,79 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                                       ),
                                       const SizedBox(height: 12),
 
+                                      // 3b. Kartu Pengiriman & Promosi Katalog
+                                      _FormSection(
+                                        title: 'Pengiriman & Sorotan Katalog',
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            TextFormField(
+                                              key: const Key(
+                                                'product_weight_field',
+                                              ),
+                                              controller: _weightController,
+                                              keyboardType:
+                                                  TextInputType.number,
+                                              inputFormatters: [
+                                                FilteringTextInputFormatter
+                                                    .digitsOnly,
+                                              ],
+                                              decoration: const InputDecoration(
+                                                labelText: 'Berat Pengiriman (gram)',
+                                                hintText: '1000',
+                                                suffixText: 'gr',
+                                              ),
+                                              validator: (v) {
+                                                final parsed = int.tryParse(
+                                                  (v ?? '').trim(),
+                                                );
+                                                if (parsed == null ||
+                                                    parsed <= 0) {
+                                                  return 'Berat harus > 0 gram.';
+                                                }
+                                                return null;
+                                              },
+                                            ),
+                                            const SizedBox(height: 12),
+                                            TextFormField(
+                                              key: const Key(
+                                                'product_banner_tag_field',
+                                              ),
+                                              controller: _bannerTagController,
+                                              decoration: const InputDecoration(
+                                                labelText:
+                                                    'Tag Hero / Sorotan (opsional)',
+                                                hintText:
+                                                    'Contoh: BEST SELLER · GARANSI 12 BLN',
+                                              ),
+                                            ),
+                                            const SizedBox(height: 8),
+                                            SwitchListTile.adaptive(
+                                              key: const Key(
+                                                'product_featured_switch',
+                                              ),
+                                              contentPadding: EdgeInsets.zero,
+                                              activeTrackColor:
+                                                  AppColors.cobalt,
+                                              title: const Text(
+                                                'Tampilkan di Hero / Unggulan',
+                                                style: TextStyle(fontSize: 14),
+                                              ),
+                                              subtitle: const Text(
+                                                'Tampilkan di slider utama storefront web.',
+                                                style: TextStyle(fontSize: 12),
+                                              ),
+                                              value: _featured,
+                                              onChanged: (val) => setState(
+                                                () => _featured = val,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+
                                       // 4. Kartu Spesifikasi
                                       _FormSection(
                                         title: 'Spesifikasi',
@@ -642,72 +790,111 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                                                 i++) ...[
                                               if (i > 0)
                                                 const SizedBox(height: 10),
-                                              Row(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Expanded(
-                                                    flex: 2,
-                                                    child: TextFormField(
-                                                      controller: _specRows[i]
-                                                          .labelController,
-                                                      decoration:
-                                                          const InputDecoration(
-                                                        labelText: 'Label',
-                                                        hintText: 'Layar',
-                                                      ),
-                                                    ),
+                                              Container(
+                                                padding: const EdgeInsets.all(10),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFFAFAFC),
+                                                  borderRadius:
+                                                      BorderRadius.circular(16),
+                                                  border: Border.all(
+                                                    color: AppColors.border,
                                                   ),
-                                                  const SizedBox(width: 8),
-                                                  Expanded(
-                                                    flex: 3,
-                                                    child: TextFormField(
-                                                      controller: _specRows[i]
-                                                          .valueController,
-                                                      decoration:
-                                                          const InputDecoration(
-                                                        labelText: 'Nilai',
-                                                        hintText: '14 inci IPS',
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  IconButton(
-                                                    constraints:
-                                                        const BoxConstraints(
-                                                      minWidth: 48,
-                                                      minHeight: 48,
-                                                    ),
-                                                    tooltip:
-                                                        'Hapus baris spesifikasi',
-                                                    onPressed: _specRows
-                                                                .length <=
-                                                            1
-                                                        ? () {
-                                                            _specRows[i]
-                                                                .labelController
-                                                                .clear();
-                                                            _specRows[i]
-                                                                .valueController
-                                                                .clear();
+                                                ),
+                                                child: Row(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Expanded(
+                                                      flex: 2,
+                                                      child: TextFormField(
+                                                        controller: _specRows[i]
+                                                            .labelController,
+                                                        decoration:
+                                                            const InputDecoration(
+                                                          labelText: 'Label',
+                                                          hintText: 'Layar',
+                                                        ),
+                                                        validator: (v) {
+                                                          final label =
+                                                              (v ?? '').trim();
+                                                          final val = _specRows[i]
+                                                              .valueController
+                                                              .text
+                                                              .trim();
+                                                          if (label.isEmpty &&
+                                                              val.isNotEmpty) {
+                                                            return 'Isi label';
                                                           }
-                                                        : () {
-                                                            setState(() {
-                                                              final removed =
-                                                                  _specRows
-                                                                      .removeAt(
-                                                                i,
-                                                              );
-                                                              removed.dispose();
-                                                            });
-                                                          },
-                                                    icon: Icon(
-                                                      PhosphorIconsRegular.trash,
-                                                      color: AppColors
-                                                          .textSecondary,
+                                                          return null;
+                                                        },
+                                                      ),
                                                     ),
-                                                  ),
-                                                ],
+                                                    const SizedBox(width: 8),
+                                                    Expanded(
+                                                      flex: 3,
+                                                      child: TextFormField(
+                                                        controller: _specRows[i]
+                                                            .valueController,
+                                                        decoration:
+                                                            const InputDecoration(
+                                                          labelText: 'Nilai',
+                                                          hintText: '14 inci IPS',
+                                                        ),
+                                                        validator: (v) {
+                                                          final val =
+                                                              (v ?? '').trim();
+                                                          final label = _specRows[i]
+                                                              .labelController
+                                                              .text
+                                                              .trim();
+                                                          if (val.isEmpty &&
+                                                              label.isNotEmpty) {
+                                                            return 'Isi nilai';
+                                                          }
+                                                          return null;
+                                                        },
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    IconButton(
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                        minWidth: 44,
+                                                        minHeight: 44,
+                                                      ),
+                                                      tooltip:
+                                                          'Hapus baris spesifikasi',
+                                                      onPressed: _specRows
+                                                                  .length <=
+                                                              1
+                                                          ? () {
+                                                              _specRows[i]
+                                                                  .labelController
+                                                                  .clear();
+                                                              _specRows[i]
+                                                                  .valueController
+                                                                  .clear();
+                                                            }
+                                                          : () {
+                                                              setState(() {
+                                                                final removed =
+                                                                    _specRows
+                                                                        .removeAt(
+                                                                  i,
+                                                                );
+                                                                removed
+                                                                    .dispose();
+                                                              });
+                                                            },
+                                                      icon: Icon(
+                                                        PhosphorIconsRegular
+                                                            .trash,
+                                                        color: AppColors
+                                                            .textSecondary,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
                                               ),
                                             ],
                                             const SizedBox(height: 12),
@@ -766,6 +953,26 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                                                 : 'Arsipkan Produk',
                                           ),
                                         ),
+                                        const SizedBox(height: 8),
+                                        TextButton.icon(
+                                          key: const Key(
+                                            'product_delete_button',
+                                          ),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor:
+                                                AppColors.statusDanger,
+                                          ),
+                                          onPressed: _isSaving
+                                              ? null
+                                              : () => _deleteProduct(product),
+                                          icon: const Icon(
+                                            PhosphorIconsRegular.trash,
+                                            size: 18,
+                                          ),
+                                          label: const Text(
+                                            'Hapus Produk Permanen',
+                                          ),
+                                        ),
                                       ],
                                     ],
                                   ),
@@ -808,13 +1015,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                                     ),
                                     onPressed: _isSaving ? null : _save,
                                     child: _isSaving
-                                        ? const SizedBox(
-                                            width: 20,
-                                            height: 20,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2.2,
-                                              color: Colors.white,
-                                            ),
+                                        ? const InlineShimmerPill(
+                                            width: 72,
+                                            height: 12,
                                           )
                                         : Text(
                                             widget.isEdit
@@ -868,13 +1071,9 @@ class _AddPhotoTile extends StatelessWidget {
           ),
           alignment: Alignment.center,
           child: isLoading
-              ? const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.2,
-                    color: AppColors.cobalt,
-                  ),
+              ? const InlineShimmerPill(
+                  width: 34,
+                  height: 10,
                 )
               : Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1055,7 +1254,7 @@ class _FormSection extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.trailing,
-    this.borderColor = AppColors.cardBorder,
+    this.borderColor = AppColors.border,
     required this.child,
   });
 

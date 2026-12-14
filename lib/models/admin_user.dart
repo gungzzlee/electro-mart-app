@@ -24,6 +24,24 @@ class AdminUser {
   final String phone;
   final UserRole role;
   final DateTime createdAt;
+
+  AdminUser copyWith({
+    String? id,
+    String? name,
+    String? email,
+    String? phone,
+    UserRole? role,
+    DateTime? createdAt,
+  }) {
+    return AdminUser(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      email: email ?? this.email,
+      phone: phone ?? this.phone,
+      role: role ?? this.role,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
 }
 
 /// Data pelanggan yang selaras dengan `UserProfile` pada versi web.

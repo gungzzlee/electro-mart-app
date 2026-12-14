@@ -2,8 +2,11 @@ import '../models/admin_notification.dart';
 import '../models/admin_user.dart';
 import '../models/category.dart';
 import '../models/chat.dart';
+import '../models/discount_campaign.dart';
 import '../models/order.dart';
 import '../models/product.dart';
+import '../models/product_review.dart';
+import '../models/return_claim.dart';
 
 /// Penyimpanan tiruan terpusat di memori agar data antar fitur tetap sinkron
 /// (mis. perubahan status pesanan atau stok langsung tercermin di Dashboard).
@@ -20,8 +23,40 @@ class MockStore {
   late List<Order> orders;
   late List<ChatThread> chatThreads;
   late List<AdminNotification> notifications;
+  late List<DiscountCampaign> discountCampaigns;
+  late List<ReturnClaim> returnClaims;
+  late List<ProductReview> reviews;
 
   void reset() {
+    discountCampaigns = [];
+    returnClaims = [];
+    reviews = [
+      ProductReview(
+        id: 'rev-demo-01',
+        productId: 'gm-01',
+        productName: 'Corebook 14',
+        orderId: 'ord-demo-01',
+        userId: 'usr-01',
+        authorName: 'Andi Pratama',
+        rating: 5,
+        comment:
+            'Layar tajam dan baterai awet untuk kerja seharian. Pengiriman cepat.',
+        mediaUrls: const ['/products/corebook-14/1.png'],
+        createdAt: DateTime.now().subtract(const Duration(days: 2)),
+      ),
+      ProductReview(
+        id: 'rev-demo-02',
+        productId: 'gm-02',
+        productName: 'Pulse X',
+        orderId: 'ord-demo-04',
+        userId: 'usr-02',
+        authorName: 'Siti Rahma',
+        rating: 4,
+        comment: 'Suara jernih, koneksi stabil. Packing sangat aman.',
+        mediaUrls: const [],
+        createdAt: DateTime.now().subtract(const Duration(days: 5)),
+      ),
+    ];
     adminAccount = AdminUser(
       id: 'adm-01',
       name: 'Gung Admin',
@@ -761,6 +796,8 @@ class MockStore {
         subtotal: 3880000,
         shippingFee: 20000,
         total: 3900000,
+        courierCode: 'jne',
+        courierName: 'JNE Express',
         trackingNumber: 'GMEXP-8841209341',
         timeline: [
           OrderTimelineEntry(
@@ -778,7 +815,7 @@ class MockStore {
           OrderTimelineEntry(
             status: OrderStatus.dikirim,
             timestamp: DateTime.utc(2026, 12, 3, 11, 45),
-            note: 'Paket diserahkan ke kurir ekspedisi (Resi: GMEXP-8841209341).',
+            note: 'Paket diserahkan ke JNE Express (Resi: GMEXP-8841209341).',
           ),
         ],
       ),
@@ -812,6 +849,8 @@ class MockStore {
         subtotal: 11490000,
         shippingFee: 20000,
         total: 11510000,
+        courierCode: 'jnt',
+        courierName: 'J&T Express',
         trackingNumber: 'GMEXP-7731904412',
         timeline: [
           OrderTimelineEntry(
@@ -866,6 +905,8 @@ class MockStore {
         subtotal: 1780000,
         shippingFee: 20000,
         total: 1800000,
+        courierCode: 'sicepat',
+        courierName: 'SiCepat',
         trackingNumber: 'GMEXP-6610492218',
         timeline: [
           OrderTimelineEntry(

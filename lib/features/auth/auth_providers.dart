@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide AuthException, AuthState;
 
 import '../../models/admin_user.dart';
 import '../../repositories/auth_repository.dart';
@@ -33,9 +36,28 @@ class AuthState {
 }
 
 class AuthNotifier extends StateNotifier<AuthState> {
-  AuthNotifier(this._repository) : super(const AuthState());
+  AuthNotifier(
+    this._repository, {
+    AdminUser? initialUser,
+    SupabaseClient? supabaseClient,
+  }) : super(AuthState(user: initialUser)) {
+    if (supabaseClient != null) {
+      _authSub = supabaseClient.auth.onAuthStateChange.listen((data) {
+        if (data.event == AuthChangeEvent.signedOut && state.user != null) {
+          state = const AuthState();
+        }
+      });
+    }
+  }
 
   final AuthRepository _repository;
+  StreamSubscription<dynamic>? _authSub;
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
 
   ({String email, String password}) get demoCredentials =>
       _repository.demoCredentials;
@@ -66,6 +88,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = const AuthState();
   }
 
+  Future<AdminUser> updateProfile({
+    required String name,
+    required String phone,
+  }) async {
+    final updated = await _repository.updateProfile(name: name, phone: phone);
+    state = state.copyWith(user: updated);
+    return updated;
+  }
+
+  Future<void> changePassword({required String newPassword}) async {
+    await _repository.changePassword(newPassword: newPassword);
+  }
+
+  Future<void> requestPasswordReset({required String email}) async {
+    await _repository.requestPasswordReset(email: email);
+  }
+
   void clearError() {
     if (state.errorMessage != null) {
       state = state.copyWith(clearError: true);
@@ -74,5 +113,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
 }
 
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
-  return AuthNotifier(ref.watch(authRepositoryProvider));
+  final useSupabase = ref.watch(useSupabaseBackendProvider);
+  return AuthNotifier(
+    ref.watch(authRepositoryProvider),
+    initialUser: ref.watch(initialAdminUserProvider),
+    supabaseClient: useSupabase ? ref.watch(supabaseClientProvider) : null,
+  );
 });

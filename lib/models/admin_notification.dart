@@ -5,7 +5,9 @@ enum NotificationType {
   orderCancelled('ORDER_CANCELLED', 'Pesanan Dibatalkan'),
   chatNew('CHAT_NEW', 'Pesan Baru'),
   stockLow('STOCK_LOW', 'Stok Menipis'),
-  customerNew('CUSTOMER_NEW', 'Pelanggan Baru');
+  customerNew('CUSTOMER_NEW', 'Pelanggan Baru'),
+  returnNew('RETURN_NEW', 'Retur / Garansi'),
+  promoBroadcast('PROMO_BROADCAST', 'Broadcast Promo');
 
   const NotificationType(this.code, this.label);
   final String code;

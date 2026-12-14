@@ -5,7 +5,18 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Flutter Basics Real Project</string>
+	<string>GUNG MART Admin</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Diperlukan akses galeri untuk memilih foto produk, banner promo, dan lampiran chat.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Diperlukan akses kamera untuk mengambil foto produk dan bukti pengiriman.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>https</string>
+		<string>http</string>
+		<string>tel</string>
+		<string>mailto</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

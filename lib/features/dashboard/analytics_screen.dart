@@ -1,14 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../core/formatters.dart';
+import '../../core/report_exporter.dart';
 import '../../core/widgets/async_state_view.dart';
 import '../../models/order.dart';
+import '../../models/return_claim.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/widgets/widgets.dart';
 import '../orders/orders_providers.dart';
+import '../returns/returns_providers.dart';
 
 enum AnalyticsPeriod {
   today('Hari ini'),
@@ -28,10 +33,61 @@ class AnalyticsScreen extends ConsumerStatefulWidget {
 
 class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
   AnalyticsPeriod _period = AnalyticsPeriod.week;
+  bool _isExporting = false;
+
+  Future<void> _exportSales({
+    required List<Order> ordersToExport,
+    required bool asPdf,
+  }) async {
+    if (_isExporting) return;
+    if (ordersToExport.isEmpty) {
+      showGungSnackBar(
+        context,
+        'Tidak ada transaksi pada periode ${_period.label} untuk diekspor.',
+        type: GungSnackBarType.info,
+      );
+      return;
+    }
+    setState(() => _isExporting = true);
+    try {
+      final stamp = DateFormat('yyyyMMdd').format(DateTime.now());
+      final bytes = asPdf
+          ? ReportExporter.buildSalesReportPdf(ordersToExport)
+          : ReportExporter.buildSalesReportCsv(ordersToExport);
+      final saved = await ReportExporter.saveAndShareFile(
+        bytes: bytes,
+        fileName: asPdf
+            ? 'laporan_penjualan_gungmart_$stamp.pdf'
+            : 'laporan_penjualan_gungmart_$stamp.csv',
+        mimeType: asPdf ? 'application/pdf' : 'text/csv',
+      );
+      if (mounted) {
+        showGungSnackBar(
+          context,
+          'Laporan ${asPdf ? 'PDF' : 'CSV'} disimpan ($saved).',
+          type: GungSnackBarType.success,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showGungSnackBar(
+          context,
+          'Gagal mengekspor laporan: $e',
+          type: GungSnackBarType.error,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final ordersAsync = ref.watch(allOrdersProvider);
+    final claims =
+        ref.watch(returnClaimsProvider).valueOrNull ?? const <ReturnClaim>[];
 
     return Scaffold(
       body: CobaltAmbientBackground(
@@ -47,13 +103,20 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
               Expanded(
                 child: RefreshIndicator(
                   color: AppColors.cobalt,
-                  onRefresh: () => ref.refresh(allOrdersProvider.future),
+                  onRefresh: () async {
+                    ref.invalidate(returnClaimsProvider);
+                    ref.invalidate(allOrdersProvider);
+                    await ref.read(allOrdersProvider.future);
+                  },
                   child: ordersAsync.when(
                     loading: () => ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: const [
-                        SizedBox(height: 150),
-                        LoadingStateView(message: 'Menghitung analitik...'),
+                        SizedBox(height: 8),
+                        LoadingStateView(
+                          message: 'Menghitung analitik...',
+                          variant: LoadingSkeletonVariant.analytics,
+                        ),
                       ],
                     ),
                     error: (error, _) => ListView(
@@ -82,7 +145,11 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                         );
                       }
 
-                      final analytics = _computeAnalytics(orders, _period);
+                      final analytics = _computeAnalytics(
+                        orders,
+                        claims,
+                        _period,
+                      );
 
                       return ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
@@ -116,6 +183,71 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
                                     },
                                   ),
                                 ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Bar ekspor laporan penjualan (CSV & PDF)
+                          GungCard(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Ekspor Laporan Penjualan',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelLarge
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${analytics.periodOrders.length} transaksi periode ${_period.label} siap diekspor',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.end,
+                                  children: [
+                                    OutlinedButton.icon(
+                                      onPressed: _isExporting
+                                          ? null
+                                          : () => _exportSales(
+                                                ordersToExport:
+                                                    analytics.periodOrders,
+                                                asPdf: false,
+                                              ),
+                                      icon: const Icon(
+                                        PhosphorIconsRegular.fileCsv,
+                                        size: 16,
+                                      ),
+                                      label: const Text('CSV'),
+                                    ),
+                                    FilledButton.icon(
+                                      onPressed: _isExporting
+                                          ? null
+                                          : () => _exportSales(
+                                                ordersToExport:
+                                                    analytics.periodOrders,
+                                                asPdf: true,
+                                              ),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: AppColors.cobalt,
+                                      ),
+                                      icon: const Icon(
+                                        PhosphorIconsRegular.filePdf,
+                                        size: 16,
+                                      ),
+                                      label: Text(_isExporting ? '...' : 'PDF'),
+                                    ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),
@@ -208,6 +340,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
 
   _AnalyticsResult _computeAnalytics(
     List<Order> orders,
+    List<ReturnClaim> claims,
     AnalyticsPeriod period,
   ) {
     const paidStatuses = {
@@ -217,11 +350,20 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
       OrderStatus.selesai,
     };
 
-    DateTime latestDay = _dateOnly(orders.first.createdAt.toLocal());
-    for (final o in orders) {
-      final d = _dateOnly(o.createdAt.toLocal());
-      if (d.isAfter(latestDay)) latestDay = d;
+    final refundedByOrderId = <String, int>{};
+    for (final claim in claims) {
+      if (claim.status == ReturnClaimStatus.selesai &&
+          claim.resolution == ReturnResolution.refund &&
+          claim.refundAmount > 0) {
+        refundedByOrderId[claim.orderId] =
+            (refundedByOrderId[claim.orderId] ?? 0) + claim.refundAmount;
+      }
     }
+
+    int netTotal(Order o) =>
+        math.max(0, o.total - (refundedByOrderId[o.id] ?? 0));
+
+    final today = _dateOnly(DateTime.now());
 
     late final DateTime currentStart;
     late final DateTime currentEnd;
@@ -233,27 +375,28 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
 
     switch (period) {
       case AnalyticsPeriod.today:
-        currentStart = latestDay;
-        currentEnd = latestDay.add(const Duration(days: 1));
-        prevStart = latestDay.subtract(const Duration(days: 1));
-        prevEnd = latestDay;
-        rangeSubtitle = 'Per 4 jam · ${dateFmt.format(latestDay)}';
+        currentStart = today;
+        currentEnd = today.add(const Duration(days: 1));
+        prevStart = today.subtract(const Duration(days: 1));
+        prevEnd = today;
+        rangeSubtitle = 'Per 4 jam · ${dateFmt.format(today)}';
       case AnalyticsPeriod.week:
-        currentStart = latestDay.subtract(const Duration(days: 6));
-        currentEnd = latestDay.add(const Duration(days: 1));
+        currentStart = today.subtract(const Duration(days: 6));
+        currentEnd = today.add(const Duration(days: 1));
         prevStart = currentStart.subtract(const Duration(days: 7));
         prevEnd = currentStart;
         rangeSubtitle =
-            '7 hari (${dateFmt.format(currentStart)} - ${dateFmt.format(latestDay)})';
+            '7 hari (${dateFmt.format(currentStart)} - ${dateFmt.format(today)})';
       case AnalyticsPeriod.month:
-        currentStart = latestDay.subtract(const Duration(days: 27));
-        currentEnd = latestDay.add(const Duration(days: 1));
+        currentStart = today.subtract(const Duration(days: 27));
+        currentEnd = today.add(const Duration(days: 1));
         prevStart = currentStart.subtract(const Duration(days: 28));
         prevEnd = currentStart;
         rangeSubtitle =
-            '4 minggu (${dateFmt.format(currentStart)} - ${dateFmt.format(latestDay)})';
+            '4 minggu (${dateFmt.format(currentStart)} - ${dateFmt.format(today)})';
     }
 
+    final periodOrders = <Order>[];
     final currentPaid = <Order>[];
     final prevPaid = <Order>[];
     var pendingCount = 0;
@@ -266,6 +409,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
       final inPrev = !localDt.isBefore(prevStart) && localDt.isBefore(prevEnd);
 
       if (inCurrent) {
+        periodOrders.add(order);
         if (paidStatuses.contains(order.status)) {
           currentPaid.add(order);
         } else if (order.status == OrderStatus.menungguPembayaran) {
@@ -278,8 +422,8 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
       }
     }
 
-    final currentTotal = currentPaid.fold<int>(0, (s, o) => s + o.total);
-    final prevTotal = prevPaid.fold<int>(0, (s, o) => s + o.total);
+    final currentTotal = currentPaid.fold<int>(0, (s, o) => s + netTotal(o));
+    final prevTotal = prevPaid.fold<int>(0, (s, o) => s + netTotal(o));
     final avgOrder =
         currentPaid.isEmpty ? 0 : (currentTotal / currentPaid.length).round();
 
@@ -293,7 +437,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
             final h = o.createdAt.toLocal().hour;
             return h >= startHour && h < endHour;
           }).toList();
-          final rev = matching.fold<int>(0, (s, o) => s + o.total);
+          final rev = matching.fold<int>(0, (s, o) => s + netTotal(o));
           final label = '${startHour.toString().padLeft(2, '0')}j';
           final fullLabel =
               '${startHour.toString().padLeft(2, '0')}:00 - ${endHour.toString().padLeft(2, '0')}:00';
@@ -312,7 +456,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
           final matching = currentPaid
               .where((o) => _dateOnly(o.createdAt.toLocal()) == day)
               .toList();
-          final rev = matching.fold<int>(0, (s, o) => s + o.total);
+          final rev = matching.fold<int>(0, (s, o) => s + netTotal(o));
           bars.add(
             AnalyticsBarPoint(
               label: shortFmt.format(day),
@@ -330,7 +474,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
             final d = o.createdAt.toLocal();
             return !d.isBefore(wStart) && d.isBefore(wEnd);
           }).toList();
-          final rev = matching.fold<int>(0, (s, o) => s + o.total);
+          final rev = matching.fold<int>(0, (s, o) => s + netTotal(o));
           final endDisplay = wEnd.subtract(const Duration(days: 1));
           bars.add(
             AnalyticsBarPoint(
@@ -354,6 +498,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen> {
       averageOrderValue: avgOrder,
       rangeSubtitle: rangeSubtitle,
       bars: bars,
+      periodOrders: periodOrders,
     );
   }
 
@@ -371,6 +516,7 @@ class _AnalyticsResult {
     required this.averageOrderValue,
     required this.rangeSubtitle,
     required this.bars,
+    required this.periodOrders,
   });
 
   final AnalyticsPeriod period;
@@ -382,6 +528,7 @@ class _AnalyticsResult {
   final int averageOrderValue;
   final String rangeSubtitle;
   final List<AnalyticsBarPoint> bars;
+  final List<Order> periodOrders;
 }
 
 class _RevenueComparisonCard extends StatelessWidget {
@@ -395,7 +542,7 @@ class _RevenueComparisonCard extends StatelessWidget {
     String deltaText;
     IconData deltaIcon;
     if (data.previousRevenue == 0) {
-      deltaText = data.currentRevenue > 0 ? '+100%' : '0%';
+      deltaText = data.currentRevenue > 0 ? 'Baru' : '0%';
       deltaIcon = data.currentRevenue > 0
           ? PhosphorIconsRegular.trendUp
           : PhosphorIconsRegular.minus;

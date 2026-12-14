@@ -23,11 +23,13 @@ class Product {
     required this.slug,
     required this.name,
     required this.category,
+    this.categoryId,
     required this.price,
     required this.stock,
     required this.createdAt,
     this.featured = false,
     this.bannerTag,
+    this.weightGrams = 1000,
     this.tagline = '',
     required this.description,
     required this.specs,
@@ -39,11 +41,13 @@ class Product {
   final String slug;
   final String name;
   final String category;
+  final String? categoryId;
   final int price;
   final int stock;
   final String createdAt;
   final bool featured;
   final String? bannerTag;
+  final int weightGrams;
   final String tagline;
   final List<String> description;
   final List<ProductSpec> specs;
@@ -57,11 +61,13 @@ class Product {
     String? slug,
     String? name,
     String? category,
+    String? categoryId,
     int? price,
     int? stock,
     String? createdAt,
     bool? featured,
     String? bannerTag,
+    int? weightGrams,
     String? tagline,
     List<String>? description,
     List<ProductSpec>? specs,
@@ -73,11 +79,13 @@ class Product {
       slug: slug ?? this.slug,
       name: name ?? this.name,
       category: category ?? this.category,
+      categoryId: categoryId ?? this.categoryId,
       price: price ?? this.price,
       stock: stock ?? this.stock,
       createdAt: createdAt ?? this.createdAt,
       featured: featured ?? this.featured,
       bannerTag: bannerTag ?? this.bannerTag,
+      weightGrams: weightGrams ?? this.weightGrams,
       tagline: tagline ?? this.tagline,
       description: description ?? this.description,
       specs: specs ?? this.specs,
@@ -97,6 +105,9 @@ class ProductInput {
     required this.description,
     required this.specs,
     required this.images,
+    this.featured = false,
+    this.bannerTag,
+    this.weightGrams = 1000,
     this.tagline = '',
   });
 
@@ -107,5 +118,8 @@ class ProductInput {
   final List<String> description;
   final List<ProductSpec> specs;
   final List<String> images;
+  final bool featured;
+  final String? bannerTag;
+  final int weightGrams;
   final String tagline;
 }

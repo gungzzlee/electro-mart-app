@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../../core/widgets/async_state_view.dart';
 import '../../core/widgets/gung_mart_logo.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/widgets/widgets.dart';
@@ -27,19 +28,105 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
-  void _fillDemoAccount() {
-    final creds = ref.read(authProvider.notifier).demoCredentials;
-    _emailController.text = creds.email;
-    _passwordController.text = creds.password;
-    ref.read(authProvider.notifier).clearError();
-  }
-
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     await ref.read(authProvider.notifier).login(
           email: _emailController.text,
           password: _passwordController.text,
         );
+  }
+
+  Future<void> _openForgotPasswordSheet() async {
+    final resetEmailCtrl =
+        TextEditingController(text: _emailController.text.trim());
+    var sending = false;
+
+    final sentEmail = await showGungBottomSheet<String>(
+      context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Lupa Password Admin',
+              style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Masukkan email akun admin Anda untuk menerima tautan reset password.',
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: resetEmailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Email Admin',
+                hintText: 'admin@gungmart.id',
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed:
+                        sending ? null : () => Navigator.of(ctx).pop(),
+                    child: const Text('Batal'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.cobalt,
+                    ),
+                    onPressed: sending
+                        ? null
+                        : () async {
+                            setSheetState(() => sending = true);
+                            try {
+                              final target = resetEmailCtrl.text.trim();
+                              await ref
+                                  .read(authProvider.notifier)
+                                  .requestPasswordReset(email: target);
+                              if (ctx.mounted) {
+                                Navigator.of(ctx).pop(target);
+                              }
+                            } catch (e) {
+                              if (ctx.mounted) {
+                                showGungSnackBar(
+                                  ctx,
+                                  e.toString(),
+                                  type: GungSnackBarType.error,
+                                );
+                              }
+                            } finally {
+                              if (ctx.mounted) {
+                                setSheetState(() => sending = false);
+                              }
+                            }
+                          },
+                    child: Text(sending ? 'Mengirim...' : 'Kirim Tautan'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    resetEmailCtrl.dispose();
+    if (sentEmail != null && mounted) {
+      showGungSnackBar(
+        context,
+        'Jika akun terdaftar, tautan reset telah dikirim ke $sentEmail.',
+        type: GungSnackBarType.success,
+      );
+    }
   }
 
   @override
@@ -205,7 +292,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 return null;
                               },
                             ),
-                            const SizedBox(height: 22),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                key: const Key('login_forgot_password_button'),
+                                onPressed: authState.isLoading
+                                    ? null
+                                    : _openForgotPasswordSheet,
+                                child: const Text('Lupa Password?'),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
                             FilledButton(
                               key: const Key('login_submit_button'),
                               style: FilledButton.styleFrom(
@@ -215,29 +312,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                               onPressed: authState.isLoading ? null : _submit,
                               child: authState.isLoading
-                                  ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.2,
-                                        color: Colors.white,
-                                      ),
+                                  ? const InlineShimmerPill(
+                                      width: 72,
+                                      height: 12,
                                     )
                                   : const Text('Masuk'),
-                            ),
-                            const SizedBox(height: 10),
-                            OutlinedButton.icon(
-                              key: const Key('login_demo_button'),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(double.infinity, 50),
-                              ),
-                              onPressed:
-                                  authState.isLoading ? null : _fillDemoAccount,
-                              icon: Icon(
-                                PhosphorIconsRegular.key,
-                                size: 18,
-                              ),
-                              label: const Text('Isi Akun Demo'),
                             ),
                           ],
                         ),

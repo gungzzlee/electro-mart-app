@@ -4,10 +4,22 @@ import '../../models/category.dart';
 import '../../models/product.dart';
 import '../../repositories/repository_providers.dart';
 import '../dashboard/dashboard_providers.dart';
+import '../discounts/discounts_providers.dart';
+
+enum ProductSegment {
+  all('Semua'),
+  bestSeller('Terlaris'),
+  lowStock('Stok menipis');
+
+  const ProductSegment(this.label);
+  final String label;
+}
 
 final productSearchQueryProvider = StateProvider<String>((ref) => '');
 final productCategoryFilterProvider = StateProvider<String>((ref) => 'Semua');
 final productShowArchivedProvider = StateProvider<bool>((ref) => false);
+final productSegmentProvider =
+    StateProvider<ProductSegment>((ref) => ProductSegment.all);
 
 final categoriesProvider =
     FutureProvider.autoDispose<List<ProductCategoryItem>>((ref) async {
@@ -18,14 +30,14 @@ final productsListProvider =
     FutureProvider.autoDispose<List<Product>>((ref) async {
   final query = ref.watch(productSearchQueryProvider);
   final category = ref.watch(productCategoryFilterProvider);
-  final includeArchived = ref.watch(productShowArchivedProvider);
+  final onlyArchived = ref.watch(productShowArchivedProvider);
 
   final list = await ref.watch(productRepositoryProvider).getProducts(
         category: category,
         searchQuery: query,
-        includeArchived: includeArchived,
+        includeArchived: onlyArchived,
       );
-  if (includeArchived) {
+  if (onlyArchived) {
     return list.where((p) => p.isArchived).toList();
   }
   return list;
@@ -89,8 +101,21 @@ class ProductActionsController {
         .read(categoryRepositoryProvider)
         .updateCategory(id: id, name: name);
     _ref.invalidate(categoriesProvider);
+    _ref.invalidate(discountCampaignsProvider);
     _invalidateProductData();
     return updated;
+  }
+
+  Future<void> deleteCategory(String id) async {
+    await _ref.read(categoryRepositoryProvider).deleteCategory(id);
+    _ref.invalidate(categoriesProvider);
+    _ref.invalidate(discountCampaignsProvider);
+    _invalidateProductData();
+  }
+
+  Future<void> deleteProduct(String productId) async {
+    await _ref.read(productRepositoryProvider).deleteProduct(productId);
+    _invalidateProductData(productId: productId);
   }
 
   void _invalidateProductData({String? productId}) {

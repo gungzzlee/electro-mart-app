@@ -102,16 +102,33 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
                       key: const Key('customer_chat_button'),
                       icon: PhosphorIconsRegular.chatCircleDots,
                       tooltip: 'Chat pelanggan',
-                      onPressed: () async {
-                        final thread = await ref
-                            .read(chatActionsProvider)
-                            .openThreadForCustomer(
-                              customerId: currentCustomer.id,
-                            );
-                        if (context.mounted) {
-                          context.push('/chat/${thread.id}');
-                        }
-                      },
+                      onPressed: _isUpdating
+                          ? null
+                          : () async {
+                              setState(() => _isUpdating = true);
+                              try {
+                                final thread = await ref
+                                    .read(chatActionsProvider)
+                                    .openThreadForCustomer(
+                                      customerId: currentCustomer.id,
+                                    );
+                                if (context.mounted) {
+                                  context.push('/chat/${thread.id}');
+                                }
+                              } catch (e) {
+                                if (context.mounted) {
+                                  showGungSnackBar(
+                                    context,
+                                    'Gagal membuka chat: $e',
+                                    type: GungSnackBarType.error,
+                                  );
+                                }
+                              } finally {
+                                if (mounted) {
+                                  setState(() => _isUpdating = false);
+                                }
+                              }
+                            },
                     ),
                 ],
               ),
@@ -119,6 +136,7 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
                 child: customerAsync.when(
                   loading: () => const LoadingStateView(
                     message: 'Memuat profil pelanggan...',
+                    variant: LoadingSkeletonVariant.detail,
                   ),
                   error: (error, _) => ErrorStateView(
                     message: error.toString(),
@@ -133,13 +151,6 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
                             'Data pelanggan yang dipilih tidak tersedia.',
                       );
                     }
-
-                    final initials = customer.name
-                        .trim()
-                        .split(RegExp(r'\s+'))
-                        .take(2)
-                        .map((w) => w.isNotEmpty ? w[0].toUpperCase() : '')
-                        .join();
 
                     return RefreshIndicator(
                       color: AppColors.cobalt,
@@ -164,22 +175,11 @@ class _CustomerDetailScreenState extends ConsumerState<CustomerDetailScreen> {
                               children: [
                                 Row(
                                   children: [
-                                    Container(
-                                      width: 48,
-                                      height: 48,
-                                      decoration: const BoxDecoration(
-                                        color: AppColors.cobaltSoft,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        initials,
-                                        style: const TextStyle(
-                                          color: AppColors.cobalt,
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 16,
-                                        ),
-                                      ),
+                                    UserAvatar(
+                                      name: customer.name,
+                                      avatarUrl: customer.avatarUrl,
+                                      size: 48,
+                                      showCobaltRing: true,
                                     ),
                                     const SizedBox(width: 12),
                                     Expanded(

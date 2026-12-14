@@ -7,6 +7,11 @@ abstract interface class NotificationRepository {
   Future<void> markAsRead(String notificationId);
   Future<void> markAllAsRead();
   Future<int> getUnreadCount();
+  Future<int> broadcastPromo({
+    required String title,
+    required String message,
+    String targetRoute = '/',
+  });
 }
 
 class MockNotificationRepository implements NotificationRepository {
@@ -44,5 +49,17 @@ class MockNotificationRepository implements NotificationRepository {
   @override
   Future<int> getUnreadCount() async {
     return _store.notifications.where((n) => !n.isRead).length;
+  }
+
+  @override
+  Future<int> broadcastPromo({
+    required String title,
+    required String message,
+    String targetRoute = '/',
+  }) async {
+    if (title.trim().isEmpty || message.trim().isEmpty) {
+      throw ArgumentError('Judul dan isi promo wajib diisi.');
+    }
+    return _store.customers.where((c) => c.isActive).length;
   }
 }

@@ -3,25 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../../core/discount_calculator.dart';
 import '../../core/formatters.dart';
 import '../../core/widgets/async_state_view.dart';
 import '../../core/widgets/product_image.dart';
 import '../../core/widgets/status_badge.dart';
+import '../../models/discount_campaign.dart';
 import '../../models/order.dart';
 import '../../models/product.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/widgets/widgets.dart';
+import '../discounts/discounts_providers.dart';
 import '../orders/orders_providers.dart';
 import 'products_providers.dart';
-
-enum ProductSegment {
-  all('Semua'),
-  bestSeller('Terlaris'),
-  lowStock('Stok menipis');
-
-  const ProductSegment(this.label);
-  final String label;
-}
 
 class ProductsListScreen extends ConsumerStatefulWidget {
   const ProductsListScreen({super.key});
@@ -32,7 +26,6 @@ class ProductsListScreen extends ConsumerStatefulWidget {
 
 class _ProductsListScreenState extends ConsumerState<ProductsListScreen> {
   final _searchController = TextEditingController();
-  ProductSegment _segment = ProductSegment.all;
 
   @override
   void initState() {
@@ -50,6 +43,7 @@ class _ProductsListScreenState extends ConsumerState<ProductsListScreen> {
     ref.invalidate(categoriesProvider);
     ref.invalidate(allProductsCountProvider);
     ref.invalidate(allOrdersProvider);
+    ref.invalidate(discountCampaignsProvider);
     ref.invalidate(productsListProvider);
     await ref.read(productsListProvider.future);
   }
@@ -113,10 +107,15 @@ class _ProductsListScreenState extends ConsumerState<ProductsListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(discountRealtimeSyncProvider);
     final searchQuery = ref.watch(productSearchQueryProvider);
     final selectedCategory = ref.watch(productCategoryFilterProvider);
     final showArchived = ref.watch(productShowArchivedProvider);
+    final segment = ref.watch(productSegmentProvider);
     final categories = ref.watch(categoriesProvider).valueOrNull ?? const [];
+    final discounts =
+        ref.watch(discountCampaignsProvider).valueOrNull ??
+            const <DiscountCampaign>[];
     final allProducts =
         ref.watch(allProductsCountProvider).valueOrNull ?? const [];
     final allOrders = ref.watch(allOrdersProvider).valueOrNull ?? const [];
@@ -138,6 +137,10 @@ class _ProductsListScreenState extends ConsumerState<ProductsListScreen> {
               title: 'Produk',
               subtitle: '${salesMetrics.totalActiveProducts} produk aktif',
               actions: [
+                _ProductsDiscountHeaderButton(
+                  discounts: discounts,
+                  onPressed: () => context.push('/produk/diskon'),
+                ),
                 CircleIconButton(
                   key: const Key('products_categories_button'),
                   icon: PhosphorIconsRegular.tag,
@@ -168,7 +171,7 @@ class _ProductsListScreenState extends ConsumerState<ProductsListScreen> {
                       bottom: floatingNavBottomPadding(context),
                     ),
                     children: const [
-                      SizedBox(height: 150),
+                      SizedBox(height: 8),
                       LoadingStateView(message: 'Memuat daftar produk...'),
                     ],
                   ),
@@ -188,7 +191,7 @@ class _ProductsListScreenState extends ConsumerState<ProductsListScreen> {
                   data: (products) {
                     final segmented = _applySegment(
                       products,
-                      _segment,
+                      segment,
                       salesMetrics.unitsByProductId,
                     );
 
@@ -240,9 +243,10 @@ class _ProductsListScreenState extends ConsumerState<ProductsListScreen> {
                               label: 'Stok menipis',
                             ),
                           ],
-                          selectedValue: _segment,
+                          selectedValue: segment,
                           onChanged: (value) {
-                            setState(() => _segment = value);
+                            ref.read(productSegmentProvider.notifier).state =
+                                value;
                           },
                         ),
                         const SizedBox(height: 10),
@@ -296,20 +300,20 @@ class _ProductsListScreenState extends ConsumerState<ProductsListScreen> {
                             title: showArchived
                                 ? 'Belum ada produk diarsipkan'
                                 : 'Produk tidak ditemukan',
-                            description: _segment == ProductSegment.lowStock
+                            description: segment == ProductSegment.lowStock
                                 ? 'Tidak ada produk dengan stok menipis pada filter ini.'
                                 : 'Coba ubah kata kunci pencarian, segmen, atau kategori.',
                             actionLabel:
                                 (searchQuery.trim().isNotEmpty ||
                                         selectedCategory != 'Semua' ||
                                         showArchived ||
-                                        _segment != ProductSegment.all)
+                                        segment != ProductSegment.all)
                                     ? 'Reset Filter'
                                     : 'Tambah Produk',
                             onAction: (searchQuery.trim().isNotEmpty ||
                                     selectedCategory != 'Semua' ||
                                     showArchived ||
-                                    _segment != ProductSegment.all)
+                                    segment != ProductSegment.all)
                                 ? () {
                                     _searchController.clear();
                                     ref
@@ -328,9 +332,9 @@ class _ProductsListScreenState extends ConsumerState<ProductsListScreen> {
                                           productShowArchivedProvider.notifier,
                                         )
                                         .state = false;
-                                    setState(
-                                      () => _segment = ProductSegment.all,
-                                    );
+                                    ref
+                                        .read(productSegmentProvider.notifier)
+                                        .state = ProductSegment.all;
                                   }
                                 : () => context.push('/produk/tambah'),
                           )
@@ -341,6 +345,7 @@ class _ProductsListScreenState extends ConsumerState<ProductsListScreen> {
                                 if (i > 0) const SizedBox(height: 10),
                                 _ProductCard(
                                   product: segmented[i],
+                                  discounts: discounts,
                                   soldUnits: salesMetrics
                                           .unitsByProductId[segmented[i].id] ??
                                       0,
@@ -593,19 +598,47 @@ class _MiniStatCard extends StatelessWidget {
   }
 }
 
-class _ProductCard extends StatelessWidget {
+class _ProductsDiscountHeaderButton extends ConsumerWidget {
+  const _ProductsDiscountHeaderButton({
+    required this.discounts,
+    required this.onPressed,
+  });
+
+  final List<DiscountCampaign> discounts;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now =
+        discounts.isEmpty ? DateTime.now() : ref.watch(discountNowProvider);
+    return CircleIconButton(
+      key: const Key('products_discounts_button'),
+      icon: PhosphorIconsRegular.percent,
+      tooltip: 'Diskon & Jadwal',
+      isActive: discounts.any((d) => d.isActiveAt(now)),
+      onPressed: onPressed,
+    );
+  }
+}
+
+class _ProductCard extends ConsumerWidget {
   const _ProductCard({
     required this.product,
+    required this.discounts,
     required this.soldUnits,
     required this.onTap,
   });
 
   final Product product;
+  final List<DiscountCampaign> discounts;
   final int soldUnits;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now =
+        discounts.isEmpty ? DateTime.now() : ref.watch(discountNowProvider);
+    final pricing = resolveEffectiveProductDiscount(product, discounts, now);
     return GungBlueGlassCard(
       padding: const EdgeInsets.all(14),
       dimmed: product.isArchived,
@@ -666,16 +699,114 @@ class _ProductCard extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        formatRupiah(product.price),
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              color: AppColors.textPrimary,
-                              fontWeight: FontWeight.w500,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
+                      child: pricing.hasDiscount
+                          ? Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              runSpacing: 2,
+                              children: [
+                                Text(
+                                  formatRupiah(pricing.finalPrice),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleSmall
+                                      ?.copyWith(
+                                        color: AppColors.statusDanger,
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                ),
+                                Text(
+                                  formatRupiah(pricing.originalPrice),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        decoration: TextDecoration.lineThrough,
+                                        fontSize: 11,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.statusDangerBg,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    '-${pricing.discountPercent}%',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          color: AppColors.statusDanger,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 10,
+                                        ),
+                                  ),
+                                ),
+                                if (pricing.campaign != null)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.cobaltSoft,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          PhosphorIconsRegular.clockCountdown,
+                                          size: 10,
+                                          color: AppColors.cobalt,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          formatCountdownDuration(
+                                            pricing.campaign!.endsAt
+                                                .difference(now),
+                                            compact: true,
+                                          ),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                color: AppColors.cobalt,
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 10,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures(),
+                                                ],
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                               ],
+                            )
+                          : Text(
+                              formatRupiah(product.price),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(
+                                    color: AppColors.textPrimary,
+                                    fontWeight: FontWeight.w500,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                             ),
-                      ),
                     ),
                     const SizedBox(width: 8),
                     StockBadge(

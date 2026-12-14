@@ -30,6 +30,121 @@ class NotificationsScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _openBroadcastSheet(BuildContext context, WidgetRef ref) async {
+    final titleCtrl = TextEditingController();
+    final msgCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    var sending = false;
+
+    final sentCount = await showGungBottomSheet<int>(
+      context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Broadcast Promo ke Pelanggan',
+                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Kirim notifikasi pengumuman atau promo ke seluruh akun pembeli aktif.',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Judul Pengumuman',
+                  hintText: 'Contoh: Flash Sale Akhir Pekan!',
+                ),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Judul wajib diisi.' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: msgCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Isi Pesan Promo',
+                  hintText: 'Nikmati potongan ekstra hingga Rp 150.000...',
+                ),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Pesan wajib diisi.' : null,
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed:
+                          sending ? null : () => Navigator.of(ctx).pop(),
+                      child: const Text('Batal'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.cobalt,
+                      ),
+                      onPressed: sending
+                          ? null
+                          : () async {
+                              if (!(formKey.currentState?.validate() ?? false)) {
+                                return;
+                              }
+                              setSheetState(() => sending = true);
+                              try {
+                                final count = await ref
+                                    .read(notificationActionsProvider)
+                                    .broadcastPromo(
+                                      title: titleCtrl.text.trim(),
+                                      message: msgCtrl.text.trim(),
+                                    );
+                                if (ctx.mounted) {
+                                  Navigator.of(ctx).pop(count);
+                                }
+                              } catch (e) {
+                                if (ctx.mounted) {
+                                  showGungSnackBar(
+                                    ctx,
+                                    'Gagal mengirim broadcast: $e',
+                                    type: GungSnackBarType.error,
+                                  );
+                                }
+                              } finally {
+                                if (ctx.mounted) {
+                                  setSheetState(() => sending = false);
+                                }
+                              }
+                            },
+                      child: Text(sending ? 'Mengirim...' : 'Kirim Broadcast'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+    msgCtrl.dispose();
+    if (sentCount != null && context.mounted) {
+      showGungSnackBar(
+        context,
+        'Broadcast terkirim ke $sentCount pelanggan aktif.',
+        type: GungSnackBarType.success,
+      );
+    }
+  }
+
   bool _isToday(DateTime dt) {
     final local = dt.toLocal();
     final now = DateTime.now();
@@ -48,6 +163,7 @@ class NotificationsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(notificationsRealtimeSyncProvider);
     final notificationsAsync = ref.watch(notificationsListProvider);
     final unreadCount =
         ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0;
@@ -67,6 +183,13 @@ class NotificationsScreen extends ConsumerWidget {
                 backButtonKey: const Key('notifications_back_button'),
                 actions: [
                   CircleIconButton(
+                    key: const Key('notifications_broadcast_button'),
+                    icon: PhosphorIconsRegular.megaphone,
+                    tooltip: 'Broadcast Promo',
+                    onPressed: () => _openBroadcastSheet(context, ref),
+                  ),
+                  const SizedBox(width: 8),
+                  CircleIconButton(
                     key: const Key('notifications_mark_all_read'),
                     icon: PhosphorIconsRegular.checks,
                     tooltip: 'Tandai semua dibaca',
@@ -85,7 +208,7 @@ class NotificationsScreen extends ConsumerWidget {
                     loading: () => ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: const [
-                        SizedBox(height: 150),
+                        SizedBox(height: 8),
                         LoadingStateView(message: 'Memuat notifikasi...'),
                       ],
                     ),
@@ -164,8 +287,11 @@ class NotificationsScreen extends ConsumerWidget {
                                       .read(notificationActionsProvider)
                                       .markAsRead(todayList[i].id);
                                   if (context.mounted) {
-                                    final target = todayList[i].targetRoute;
-                                    if (target.startsWith('/chat')) {
+                                    final rawTarget = todayList[i].targetRoute;
+                                    final target =
+                                        rawTarget == '/' ? '/dashboard' : rawTarget;
+                                    if (target.startsWith('/chat') ||
+                                        target.startsWith('/retur')) {
                                       context.push(target);
                                     } else {
                                       context.go(target);
@@ -196,8 +322,11 @@ class NotificationsScreen extends ConsumerWidget {
                                       .read(notificationActionsProvider)
                                       .markAsRead(earlierList[i].id);
                                   if (context.mounted) {
-                                    final target = earlierList[i].targetRoute;
-                                    if (target.startsWith('/chat')) {
+                                    final rawTarget = earlierList[i].targetRoute;
+                                    final target =
+                                        rawTarget == '/' ? '/dashboard' : rawTarget;
+                                    if (target.startsWith('/chat') ||
+                                        target.startsWith('/retur')) {
                                       context.push(target);
                                     } else {
                                       context.go(target);
@@ -354,6 +483,18 @@ class _NotificationCard extends StatelessWidget {
       case NotificationType.customerNew:
         return (
           icon: PhosphorIconsRegular.userPlus,
+          color: AppColors.cobalt,
+          bg: AppColors.cobaltSoft,
+        );
+      case NotificationType.returnNew:
+        return (
+          icon: PhosphorIconsRegular.arrowCounterClockwise,
+          color: AppColors.statusPending,
+          bg: AppColors.statusPendingBg,
+        );
+      case NotificationType.promoBroadcast:
+        return (
+          icon: PhosphorIconsRegular.megaphone,
           color: AppColors.cobalt,
           bg: AppColors.cobaltSoft,
         );

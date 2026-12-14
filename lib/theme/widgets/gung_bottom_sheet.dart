@@ -11,8 +11,8 @@ Future<T?> showGungBottomSheet<T>(
   double maxHeightFactor = 0.88,
 }) {
   final screenHeight = MediaQuery.sizeOf(context).height;
-  final minHeight = screenHeight * minHeightFactor.clamp(0.4, 0.8);
-  final maxHeight = screenHeight * maxHeightFactor.clamp(0.55, 0.95);
+  final minHeight = screenHeight * minHeightFactor.clamp(0.0, 0.8);
+  final maxHeight = screenHeight * maxHeightFactor.clamp(0.45, 0.95);
 
   return showModalBottomSheet<T>(
     context: context,

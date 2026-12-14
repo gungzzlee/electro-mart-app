@@ -50,6 +50,8 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
     final tabs = <OrderStatus?>[null, ...OrderStatus.values];
     await showGungBottomSheet<void>(
       context,
+      minHeightFactor: 0.0,
+      maxHeightFactor: 0.60,
       builder: (sheetContext) {
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -89,6 +91,7 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(ordersRealtimeSyncProvider);
     final activeStatus = ref.watch(orderStatusFilterProvider);
     final searchQuery = ref.watch(orderSearchQueryProvider);
     final allOrders = ref.watch(allOrdersProvider).valueOrNull ?? const [];
@@ -176,7 +179,7 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
                       bottom: floatingNavBottomPadding(context),
                     ),
                     children: const [
-                      SizedBox(height: 150),
+                      SizedBox(height: 8),
                       LoadingStateView(message: 'Memuat daftar pesanan...'),
                     ],
                   ),
@@ -272,15 +275,9 @@ class _OrderListCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final firstItemName = order.items.isNotEmpty ? order.items.first.name : '-';
-    final firstItemImage =
-        order.items.isNotEmpty ? order.items.first.image : '';
-    final extraCount = order.items.length - 1;
-    final itemSummary =
-        extraCount > 0 ? '$firstItemName + $extraCount produk lain' : firstItemName;
-
     final fullBuyerName = customer?.name ?? order.address.recipientName;
     final buyerFirstName = UserAvatar.firstNameOf(fullBuyerName);
+    final totalUnits = order.totalItemsCount;
 
     return GungBlueGlassCard(
       padding: const EdgeInsets.all(16),
@@ -303,95 +300,95 @@ class _OrderListCard extends StatelessWidget {
               OrderStatusBadge(status: order.status),
             ],
           ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // Foto produk pesanan
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(15),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        width: 1.2,
+          const SizedBox(height: 10),
+          // Semua produk dalam satu transaksi ditampilkan ringkas & rapi
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              children: [
+                for (var i = 0; i < order.items.length; i++) ...[
+                  if (i > 0)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      child: Divider(
+                        height: 1,
+                        color: AppColors.cardBorder.withValues(alpha: 0.6),
                       ),
                     ),
-                    child: ProductImage(
-                      key: Key('order_product_image_${order.id}'),
-                      source: firstItemImage,
-                      width: 58,
-                      height: 58,
-                      borderRadius: 14,
-                      cacheWidth: 180,
-                    ),
+                  Row(
+                    children: [
+                      ProductImage(
+                        key: i == 0
+                            ? Key('order_product_image_${order.id}')
+                            : null,
+                        source: order.items[i].image,
+                        width: 40,
+                        height: 40,
+                        borderRadius: 10,
+                        cacheWidth: 140,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              order.items[i].name,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '${order.items[i].quantity} × ${formatRupiah(order.items[i].price)}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    fontSize: 11.5,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  if (extraCount > 0)
-                    Positioned(
-                      right: -4,
-                      bottom: -4,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.activeBlack,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: Colors.white, width: 1.2),
-                        ),
-                        child: Text(
-                          '+$extraCount',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ),
                 ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              UserAvatar(
+                key: Key('order_user_avatar_${order.id}'),
+                name: fullBuyerName,
+                avatarUrl: customer?.avatarUrl,
+                size: 24,
+                useFirstNameInitialOnly: true,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 7),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      itemSummary,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w500,
-                          ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        UserAvatar(
-                          key: Key('order_user_avatar_${order.id}'),
-                          name: fullBuyerName,
-                          avatarUrl: customer?.avatarUrl,
-                          size: 24,
-                          useFirstNameInitialOnly: true,
-                        ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: Text(
-                            '$buyerFirstName · ${order.address.city}',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(fontSize: 12.5),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                child: Text(
+                  '$buyerFirstName · ${order.address.city} · $totalUnits barang',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(fontSize: 12),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -407,7 +404,9 @@ class _OrderListCard extends StatelessWidget {
                 border: Border.all(color: AppColors.cobaltBorder, width: 1),
               ),
               child: Text(
-                'Resi: ${order.trackingNumber}',
+                order.courierName != null && order.courierName!.isNotEmpty
+                    ? '${order.courierName} · ${order.trackingNumber}'
+                    : 'Resi: ${order.trackingNumber}',
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       color: AppColors.cobalt,
                       fontSize: 12,

@@ -10,6 +10,7 @@ abstract interface class CategoryRepository {
     required String id,
     required String name,
   });
+  Future<void> deleteCategory(String id);
 }
 
 class MockCategoryRepository implements CategoryRepository {
@@ -86,5 +87,23 @@ class MockCategoryRepository implements CategoryRepository {
     }
 
     return updated;
+  }
+
+  @override
+  Future<void> deleteCategory(String id) async {
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    final index = _store.categories.indexWhere((c) => c.id == id);
+    if (index == -1) {
+      throw StateError('Kategori tidak ditemukan.');
+    }
+    final catName = _store.categories[index].name;
+    final usedCount =
+        _store.products.where((p) => p.category == catName).length;
+    if (usedCount > 0) {
+      throw StateError(
+        'Kategori "$catName" masih dipakai $usedCount produk. Pindahkan atau hapus produk terkait terlebih dahulu.',
+      );
+    }
+    _store.categories.removeAt(index);
   }
 }

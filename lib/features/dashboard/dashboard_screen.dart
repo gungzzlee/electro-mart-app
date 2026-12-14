@@ -9,13 +9,17 @@ import '../../core/widgets/confirm_dialog.dart';
 import '../../core/widgets/gung_mart_logo.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../models/dashboard_summary.dart';
+import '../../models/discount_campaign.dart';
 import '../../models/order.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/widgets/widgets.dart';
 import '../auth/auth_providers.dart';
 import '../chat/chat_providers.dart';
+import '../discounts/discounts_providers.dart';
 import '../notifications/notifications_providers.dart';
 import '../orders/orders_providers.dart';
+import '../products/products_providers.dart';
+import '../returns/returns_providers.dart';
 import 'dashboard_providers.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -37,12 +41,20 @@ class DashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(chatRealtimeSyncProvider);
+    ref.watch(discountRealtimeSyncProvider);
+    ref.watch(returnRealtimeSyncProvider);
+    ref.watch(ordersRealtimeSyncProvider);
+    ref.watch(notificationsRealtimeSyncProvider);
     final summaryAsync = ref.watch(dashboardSummaryProvider);
     final admin = ref.watch(authProvider).user;
     final unreadChatCount =
         ref.watch(totalUnreadChatCountProvider).valueOrNull ?? 0;
     final unreadNotifCount =
         ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0;
+    final openReturnsCount = ref.watch(openReturnsCountProvider);
+    final discountCampaigns =
+        ref.watch(discountCampaignsProvider).valueOrNull ?? const [];
 
     return CobaltAmbientBackground(
       child: SafeArea(
@@ -73,8 +85,11 @@ class DashboardScreen extends ConsumerWidget {
                       floatingNavBottomPadding(context),
                     ),
                     children: const [
-                      SizedBox(height: 140),
-                      LoadingStateView(message: 'Memuat ringkasan toko...'),
+                      SizedBox(height: 8),
+                      LoadingStateView(
+                        message: 'Memuat ringkasan toko...',
+                        variant: LoadingSkeletonVariant.dashboard,
+                      ),
                     ],
                   ),
                   error: (error, _) => ListView(
@@ -103,13 +118,42 @@ class DashboardScreen extends ConsumerWidget {
                         floatingNavBottomPadding(context),
                       ),
                       children: [
-                        Text(
-                          'Halo, ${admin?.name ?? 'Admin'}',
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    fontSize: 13,
-                                    color: AppColors.textSecondary,
-                                  ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Halo, ${admin?.name ?? 'Admin'}',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                      fontSize: 13,
+                                      color: AppColors.textSecondary,
+                                    ),
+                              ),
+                            ),
+                            InkWell(
+                              key: const Key('dashboard_profile_button'),
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () => context.push('/profil'),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                child: Text(
+                                  'Profil Admin →',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelSmall
+                                      ?.copyWith(
+                                        color: AppColors.cobalt,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -140,13 +184,183 @@ class DashboardScreen extends ConsumerWidget {
                                 OrderStatus.dibayar;
                             context.go('/pesanan');
                           },
-                          onTapLowStock: () => context.go('/produk'),
+                          onTapLowStock: () {
+                            ref.read(productShowArchivedProvider.notifier).state =
+                                false;
+                            ref.read(productCategoryFilterProvider.notifier).state =
+                                'Semua';
+                            ref.read(productSegmentProvider.notifier).state =
+                                ProductSegment.lowStock;
+                            context.go('/produk');
+                          },
                         ),
 
                         const SizedBox(height: 16),
 
                         // Grafik Tren Penjualan
                         _TrendSectionCard(points: summary.salesTrend),
+
+                        const SizedBox(height: 14),
+                        GungBlueGlassCard(
+                          key: const Key('dashboard_discounts_card'),
+                          padding: const EdgeInsets.all(14),
+                          onTap: () => context.push('/produk/diskon'),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: AppColors.cobaltSoft,
+                                ),
+                                child: const Icon(
+                                  PhosphorIconsRegular.percent,
+                                  color: AppColors.cobalt,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Diskon & Jadwal Promo',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    _DashboardDiscountSubtitle(
+                                      campaigns: discountCampaigns,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                PhosphorIconsRegular.caretRight,
+                                size: 18,
+                                color: AppColors.textMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 12),
+                        GungBlueGlassCard(
+                          key: const Key('dashboard_returns_card'),
+                          padding: const EdgeInsets.all(14),
+                          onTap: () => context.push('/retur'),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: openReturnsCount > 0
+                                      ? AppColors.statusPendingBg
+                                      : AppColors.cobaltSoft,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Icon(
+                                  PhosphorIconsRegular.arrowCounterClockwise,
+                                  color: openReturnsCount > 0
+                                      ? AppColors.statusPending
+                                      : AppColors.cobalt,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Retur & Klaim Garansi',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      openReturnsCount > 0
+                                          ? '$openReturnsCount pengajuan aktif perlu diproses'
+                                          : 'Kelola pengembalian barang rusak & garansi',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                PhosphorIconsRegular.caretRight,
+                                size: 18,
+                                color: AppColors.textMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 12),
+                        GungBlueGlassCard(
+                          key: const Key('dashboard_reviews_card'),
+                          padding: const EdgeInsets.all(14),
+                          onTap: () => context.push('/produk/ulasan'),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: AppColors.cobaltSoft,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: const Icon(
+                                  PhosphorIconsRegular.star,
+                                  color: AppColors.cobalt,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Ulasan & Rating Pembeli',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Pantau dan moderasi ulasan produk',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                PhosphorIconsRegular.caretRight,
+                                size: 18,
+                                color: AppColors.textMuted,
+                              ),
+                            ],
+                          ),
+                        ),
 
                         const SizedBox(height: 22),
                         _SectionHeader(
@@ -191,6 +405,38 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DashboardDiscountSubtitle extends ConsumerWidget {
+  const _DashboardDiscountSubtitle({required this.campaigns});
+
+  final List<DiscountCampaign> campaigns;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now =
+        campaigns.isEmpty ? DateTime.now() : ref.watch(discountNowProvider);
+    final activeDiscounts = campaigns.where((d) => d.isActiveAt(now)).toList()
+      ..sort((a, b) => a.endsAt.compareTo(b.endsAt));
+    final scheduledDiscounts =
+        campaigns.where((d) => d.isScheduledAt(now)).toList()
+          ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+    final activeDiscountsCount = activeDiscounts.length;
+    final scheduledDiscountsCount = scheduledDiscounts.length;
+    final discountSummaryText = activeDiscounts.isNotEmpty
+        ? '$activeDiscountsCount aktif · Berakhir ${formatCountdownDuration(activeDiscounts.first.endsAt.difference(now), compact: true)}'
+            '${scheduledDiscountsCount > 0 ? ' · $scheduledDiscountsCount terjadwal' : ''}'
+        : scheduledDiscounts.isNotEmpty
+            ? '$scheduledDiscountsCount terjadwal · Mulai ${formatCountdownDuration(scheduledDiscounts.first.startsAt.difference(now), compact: true)}'
+            : 'Atur diskon bersama, kategori, atau per produk';
+
+    return Text(
+      discountSummaryText,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
     );
   }
 }
